@@ -1,3 +1,8 @@
+"""Usage:
+  uv run python -m toastyyy_hands.camera list
+  uv run python -m toastyyy_hands.camera snap [dir]    # 8 frames, ./snaps/ by default
+"""
+
 import asyncio
 import os
 import re
@@ -8,6 +13,7 @@ from pathlib import Path
 WARMUP_SECONDS = 1
 FRAMES_PER_SECOND = 4
 VIDEO_SIZE = "1280x720"
+SNAP_FRAMES = 8
 
 
 class CameraError(Exception):
@@ -64,25 +70,23 @@ async def capture(count: int) -> list[bytes]:
         return [frame.read_bytes() for frame in frames]
 
 
-async def cli(command: str, args: list[str]) -> None:
+async def _cli(command: str, args: list[str]) -> None:
     if command == "list":
         for name in await list_cameras():
             print(name)
-    elif command == "snap":
+    else:
         out = Path(args[0] if args else "snaps")
         out.mkdir(exist_ok=True)
-        for index, jpeg in enumerate(await capture(8)):
+        for index, jpeg in enumerate(await capture(SNAP_FRAMES)):
             (out / f"{index}.jpg").write_bytes(jpeg)
-        print(f"wrote 8 frames to {out}/")
-    else:
-        raise SystemExit("usage: python -m toastyyy_hands.camera list | snap [dir]")
+        print(f"wrote {SNAP_FRAMES} frames to {out}/")
 
 
 if __name__ == "__main__":
-    from dotenv import load_dotenv
-
-    load_dotenv()
+    args = sys.argv[1:]
+    if not (args == ["list"] or (args[:1] == ["snap"] and len(args) <= 2)):
+        raise SystemExit(__doc__)
     try:
-        asyncio.run(cli(sys.argv[1] if len(sys.argv) > 1 else "", sys.argv[2:]))
+        asyncio.run(_cli(args[0], args[1:]))
     except CameraError as e:
         raise SystemExit(str(e)) from None

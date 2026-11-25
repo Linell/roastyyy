@@ -4,7 +4,7 @@ export const FRAMES_PER_PHOTO = 8;
 const UPLOAD_TTL_SECONDS = 5 * 60;
 const encoder = new TextEncoder();
 
-export const frameKey = (request_id: string, index: number) => `${request_id}/${index}.jpg`;
+const frameKey = (request_id: string, index: number) => `${request_id}/${index}.jpg`;
 export const isFrameKey = (key: string) => /^[0-9a-f-]{36}\/[0-9]+\.jpg$/.test(key);
 
 async function hmacKey() {

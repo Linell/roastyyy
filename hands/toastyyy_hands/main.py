@@ -5,7 +5,6 @@ import httpx
 import inngest
 import pydantic
 from alexapy.errors import AlexapyLoginError
-from dotenv import load_dotenv
 from inngest.connect import connect
 
 from toastyyy_hands import alexa, camera
@@ -17,8 +16,6 @@ from toastyyy_hands.contracts import (
     TakePhotoInput,
     TakePhotoOutput,
 )
-
-load_dotenv()
 
 client = inngest.Inngest(app_id="toastyyy-hands")
 logger = logging.getLogger("toastyyy_hands")

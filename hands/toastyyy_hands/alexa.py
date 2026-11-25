@@ -10,17 +10,15 @@ import json
 import os
 import sys
 import tomllib
-from pathlib import Path
 
 from alexapy import AlexaAPI, AlexaLogin, AlexaProxy
-from dotenv import load_dotenv
 
-HANDS_DIR = Path(__file__).resolve().parent.parent
+from toastyyy_hands import HANDS_DIR
+
 COOKIE_DIR = HANDS_DIR / ".alexa"
 DEVICES = tomllib.loads((HANDS_DIR / "devices.toml").read_text())
 LOGIN_HINT = "Run: uv run python -m toastyyy_hands.alexa login"
-
-load_dotenv(HANDS_DIR / ".env")
+CURLY_APOSTROPHE = "’"
 
 
 class NotLoggedIn(Exception):
@@ -84,8 +82,7 @@ async def forget_login() -> None:
 
 
 def _name_key(name: str) -> str:
-    # The Alexa app uses curly apostrophes by default.
-    return name.replace("’", "'").casefold()
+    return name.replace(CURLY_APOSTROPHE, "'").casefold()
 
 
 async def list_appliances() -> list[dict]:
@@ -118,7 +115,6 @@ async def is_powered_on(entity: str) -> bool | None:
 
 
 async def _send_power(name: str, entity: str, on: bool) -> None:
-    # set_light_state is alexapy's only power call; it works for plugs too.
     resp = await AlexaAPI.set_light_state(await get_login(), entity, power_on=on) or {}
     codes = [r.get("code") for r in resp.get("controlResponses", [])]
     if not codes or any(c != "SUCCESS" for c in codes) or resp.get("errors"):
@@ -148,7 +144,6 @@ async def _browser_login() -> None:
         if await _has_saved_login(login):
             print("Already logged in.")
             return
-        # Amazon blocks scripted form logins; a real browser handles 2FA, captcha, and passkeys.
         proxy = AlexaProxy(login, "http://127.0.0.1:8765/")
         await proxy.start_proxy(host="127.0.0.1")
         print(f"Open {proxy.access_url()} in your browser and log in.")

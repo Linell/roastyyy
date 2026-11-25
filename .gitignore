@@ -2,12 +2,18 @@
 node_modules/
 .venv/
 __pycache__/
+*.pyc
 
 # Local state
 .wrangler/
 .alexa/
 hands/snaps/
+.DS_Store
+*.log
 
 # Secrets (commit the .example files)
 .dev.vars
+.dev.vars.*
 .env
+.env.*
+!*.example

@@ -1,21 +1,29 @@
 import { approvalGranted, approvalRejected, toastRequestSchema } from "@toastyyy/contracts";
+import { env } from "cloudflare:workers";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { serve } from "inngest/hono";
 import { getSubscriptionToken } from "inngest/realtime";
-import { env } from "cloudflare:workers";
 import { identify, requireOwner } from "./auth.ts";
 import { inngest, requestToast, toastChannel } from "./client.ts";
 import { isFrameKey, uploadAllowed } from "./frames.ts";
 import { breadForensics } from "./functions/bread-forensics.ts";
 import { makeToast } from "./functions/make-toast.ts";
 
+const MAX_FRAME_BYTES = 2 * 1024 * 1024;
+
 const app = new Hono();
 
 function requestIdParam(c: Context) {
-  const parsed = toastRequestSchema.safeParse({ request_id: c.req.param("id") });
+  const parsed = toastRequestSchema.safeParse({ request_id: c.req.param("request_id") });
   if (!parsed.success) throw new HTTPException(400, { message: "Not a toast request id" });
   return parsed.data.request_id;
+}
+
+function frameKeyParam(c: Context) {
+  const key = `${c.req.param("request_id")}/${c.req.param("file")}`;
+  if (!isFrameKey(key)) throw new HTTPException(404, { message: "No such frame" });
+  return key;
 }
 
 app.get("/viewer", async (c) => {
@@ -26,20 +34,10 @@ app.get("/viewer", async (c) => {
 app.get("/login", requireOwner, (c) => c.redirect("/"));
 
 app.get("/realtime/token", async (c) => {
-  const { key, apiBaseUrl } = await getSubscriptionToken(inngest, {
-    channel: toastChannel,
-    topics: ["progress", "frame"],
-  });
-  return c.json({ key, apiBaseUrl, channel: toastChannel.name, topics: ["progress", "frame"] });
+  const topics: ("progress" | "frame")[] = ["progress", "frame"];
+  const { key, apiBaseUrl } = await getSubscriptionToken(inngest, { channel: toastChannel, topics });
+  return c.json({ key, apiBaseUrl, channel: toastChannel.name, topics });
 });
-
-const MAX_FRAME_BYTES = 2 * 1024 * 1024;
-
-function frameKeyParam(c: Context) {
-  const key = `${c.req.param("request_id")}/${c.req.param("file")}`;
-  if (!isFrameKey(key)) throw new HTTPException(404, { message: "No such frame" });
-  return key;
-}
 
 app.put("/frames/:request_id/:file", async (c) => {
   const key = frameKeyParam(c);
@@ -74,13 +72,13 @@ app.post("/toast", requireOwner, async (c) => {
   return c.json({ request_id });
 });
 
-app.post("/toast/:id/approve", requireOwner, async (c) => {
+app.post("/toast/:request_id/approve", requireOwner, async (c) => {
   const request_id = requestIdParam(c);
   await inngest.send(approvalGranted.create({ request_id }));
   return c.json({ request_id });
 });
 
-app.post("/toast/:id/reject", requireOwner, async (c) => {
+app.post("/toast/:request_id/reject", requireOwner, async (c) => {
   const request_id = requestIdParam(c);
   await inngest.send(approvalRejected.create({ request_id }));
   await inngest.realtime.publish(toastChannel.progress, { request_id, stage: "cancelled" });
