@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
+
 from pydantic import BaseModel, Field, RootModel
 
 
@@ -10,5 +12,32 @@ class HelloSaid(BaseModel):
     name: str
 
 
-class Contract(RootModel[HelloSaid]):
-    root: HelloSaid = Field(..., title='Contract')
+class Device(StrEnum):
+    toaster = 'toaster'
+    coffee = 'coffee'
+
+
+class Power(StrEnum):
+    on = 'on'
+    off = 'off'
+
+
+class AlexaSetDeviceInput(BaseModel):
+    device: Device
+    power: Power
+
+
+class AlexaSetDeviceOutput(BaseModel):
+    device: Device
+    alexa_names: list[str]
+    power: Power
+    confirmed: bool = Field(
+        ...,
+        description="False when Alexa accepted the command but didn't report every new state in time",
+    )
+
+
+class Contract(RootModel[HelloSaid | AlexaSetDeviceInput | AlexaSetDeviceOutput]):
+    root: HelloSaid | AlexaSetDeviceInput | AlexaSetDeviceOutput = Field(
+        ..., title='Contract'
+    )

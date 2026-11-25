@@ -4,6 +4,12 @@
   "anyOf": [
     {
       "$ref": "#/$defs/HelloSaid"
+    },
+    {
+      "$ref": "#/$defs/AlexaSetDeviceInput"
+    },
+    {
+      "$ref": "#/$defs/AlexaSetDeviceOutput"
     }
   ],
   "$defs": {
@@ -16,6 +22,64 @@
       },
       "required": [
         "name"
+      ]
+    },
+    "AlexaSetDeviceInput": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "enum": [
+            "toaster",
+            "coffee"
+          ]
+        },
+        "power": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ]
+        }
+      },
+      "required": [
+        "device",
+        "power"
+      ]
+    },
+    "AlexaSetDeviceOutput": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "enum": [
+            "toaster",
+            "coffee"
+          ]
+        },
+        "alexa_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "power": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "False when Alexa accepted the command but didn't report every new state in time"
+        }
+      },
+      "required": [
+        "device",
+        "alexa_names",
+        "power",
+        "confirmed"
       ]
     }
   }

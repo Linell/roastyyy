@@ -1,0 +1,3 @@
+# Brain device name = Alexa name, or a list of them. See names with: uv run python -m toastyyy_hands.alexa list
+toaster = ["Office Lower", "Office Middle", "Office Upper"]
+coffee = "Second plug"
