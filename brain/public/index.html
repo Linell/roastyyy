@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F7DA10">
+<title>Toastyyy</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #020202; --yellow: #F7DA10; --red: #F65C4F; --green: #0BDD48; --white: #fff; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
+    background: var(--yellow); color: var(--ink);
+    font-family: Circular, Inter, system-ui, sans-serif;
+  }
+  .card {
+    width: 100%; max-width: 440px; background: var(--white);
+    border: 3px solid var(--ink); border-radius: 20px; box-shadow: 8px 8px 0 var(--ink);
+    padding: 32px;
+  }
+  h1 { font-family: Whyte, Inter, sans-serif; font-weight: 900; font-size: 48px; margin: 0 0 24px; letter-spacing: -0.02em; text-align: center; }
+  .label { font-family: "Whyte Mono", ui-monospace, monospace; text-transform: uppercase; font-size: 12px; letter-spacing: 0.08em; }
+  .tagline { text-align: center; margin: 0 0 8px; }
+  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 14px; border: 3px solid var(--ink); border-radius: 12px;
+  }
+  li.reached { background: var(--green); }
+  li.current { background: var(--yellow); }
+  li.failed { background: var(--red); }
+  #message { min-height: 1.2em; margin: 16px 0 0; text-align: center; }
+  #message.err { color: var(--red); }
+  .actions { display: grid; gap: 16px; margin-top: 24px; }
+  button {
+    width: 100%; padding: 16px; cursor: pointer;
+    font: inherit; font-weight: 700; font-size: 18px; color: var(--ink);
+    border: 3px solid var(--ink); border-radius: 12px;
+    box-shadow: 8px 8px 0 var(--ink); transition: transform .08s, box-shadow .08s;
+  }
+  button:active { transform: translate(8px, 8px); box-shadow: 0 0 0 var(--ink); }
+  button:disabled { cursor: wait; opacity: .6; }
+  #request { background: var(--yellow); }
+  #approve { background: var(--green); }
+  #reject { background: var(--red); }
+  [hidden] { display: none !important; }
+  #signin { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
+</style>
+</head>
+<body>
+  <main class="card">
+    <p class="label tagline">Three approvals. One toast.</p>
+    <h1>Toastyyy</h1>
+    <ol id="stages" class="label">
+      <li data-stage="requested">Requested <span></span></li>
+      <li data-stage="waiting">y1 · Human approval <span></span></li>
+      <li data-stage="toasting">Toasting <span></span></li>
+      <li data-stage="done">Toast <span></span></li>
+    </ol>
+    <p id="message" class="label">Waiting for someone to want toast.</p>
+    <div class="actions">
+      <button id="request" hidden>Request Toast</button>
+      <button id="approve" hidden>Yes I Want Toast</button>
+      <button id="reject" hidden>Not Today, Toastyyy</button>
+    </div>
+    <a id="signin" class="label" href="/login" hidden>Owner? Sign in</a>
+  </main>
+  <script type="module">
+    import { subscribe } from "https://esm.sh/inngest@4.27.0/realtime";
+
+    const rowPosition = { requested: 0, waiting: 1, approved: 2, toasting: 2, done: 4 };
+    const messages = {
+      requested: "Toast requested. Debouncing hunger…",
+      waiting: "Waiting for y1: a human has to want this.",
+      approved: "Approved. Plugging in the toaster…",
+      toasting: "Toasting.",
+      done: "Toast is done.",
+      cancelled: "Not today. Toast cancelled.",
+    };
+    const ui = {
+      request: document.getElementById("request"),
+      approve: document.getElementById("approve"),
+      reject: document.getElementById("reject"),
+      signin: document.getElementById("signin"),
+      message: document.getElementById("message"),
+      stages: [...document.querySelectorAll("#stages li")],
+    };
+    let owner = false;
+    let current = { request_id: null, stage: null };
+    let position = -1;
+    let failed = false;
+
+    const marks = { reached: "✓", current: "…", failed: "", "": "" };
+
+    function rowClass(index) {
+      if (index < position) return "reached";
+      if (index > position) return "";
+      return failed ? "failed" : "current";
+    }
+
+    function render() {
+      ui.stages.forEach((li, index) => {
+        li.className = rowClass(index);
+        li.querySelector("span").textContent = marks[li.className];
+      });
+      const idle = current.stage === null || current.stage === "done" || failed;
+      ui.request.hidden = !owner || !idle;
+      ui.approve.hidden = ui.reject.hidden = !owner || current.stage !== "waiting";
+      ui.signin.hidden = owner;
+    }
+
+    function show(progress) {
+      current = progress;
+      failed = progress.stage === "denied" || progress.stage === "cancelled";
+      if (!failed) position = rowPosition[progress.stage];
+      ui.message.className = progress.stage === "denied" ? "label err" : "label";
+      ui.message.textContent = progress.message ?? messages[progress.stage] ?? progress.stage;
+      render();
+    }
+
+    async function post(button, path) {
+      button.disabled = true;
+      try {
+        const res = await fetch(path, { method: "POST" });
+        if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      } catch (err) {
+        ui.message.textContent = `Failed: ${err.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    ui.request.addEventListener("click", () => post(ui.request, "/toast"));
+    ui.approve.addEventListener("click", () => post(ui.approve, `/toast/${current.request_id}/approve`));
+    ui.reject.addEventListener("click", () => post(ui.reject, `/toast/${current.request_id}/reject`));
+
+    owner = (await (await fetch("/viewer")).json()).owner;
+    render();
+
+    const token = await (await fetch("/realtime/token")).json();
+    await subscribe({ ...token, onMessage: (message) => show(message.data) });
+  </script>
+</body>
+</html>

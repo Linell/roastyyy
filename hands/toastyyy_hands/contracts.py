@@ -4,12 +4,13 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from uuid import UUID
 
 from pydantic import BaseModel, Field, RootModel
 
 
-class HelloSaid(BaseModel):
-    name: str
+class ToastRequest(BaseModel):
+    request_id: UUID
 
 
 class Device(StrEnum):
@@ -37,7 +38,7 @@ class AlexaSetDeviceOutput(BaseModel):
     )
 
 
-class Contract(RootModel[HelloSaid | AlexaSetDeviceInput | AlexaSetDeviceOutput]):
-    root: HelloSaid | AlexaSetDeviceInput | AlexaSetDeviceOutput = Field(
+class Contract(RootModel[ToastRequest | AlexaSetDeviceInput | AlexaSetDeviceOutput]):
+    root: ToastRequest | AlexaSetDeviceInput | AlexaSetDeviceOutput = Field(
         ..., title='Contract'
     )

@@ -8,18 +8,12 @@ from dotenv import load_dotenv
 from inngest.connect import connect
 
 from toastyyy_hands import alexa
-from toastyyy_hands.contracts import AlexaSetDeviceInput, AlexaSetDeviceOutput, HelloSaid, Power
+from toastyyy_hands.contracts import AlexaSetDeviceInput, AlexaSetDeviceOutput, Power
 
 load_dotenv()
 
 client = inngest.Inngest(app_id="toastyyy-hands")
 logger = logging.getLogger("toastyyy_hands")
-
-
-@client.create_function(fn_id="hello", trigger=[])
-async def hello(ctx: inngest.Context) -> str:
-    data = HelloSaid.model_validate(ctx.event.data)
-    return f"Toastyyy, {data.name}"
 
 
 @client.create_function(
@@ -35,7 +29,6 @@ async def alexa_set_device(ctx: inngest.Context) -> dict:
     except (pydantic.ValidationError, alexa.UnknownDevice) as e:
         raise inngest.NonRetriableError(str(e)) from e
 
-    # Concurrency limits running steps, so a separate confirm step would let another command run in between.
     async def send_and_confirm() -> bool:
         logger.info("%s %s: %s", data.device, data.power, ", ".join(names))
         try:
@@ -64,7 +57,7 @@ async def require_alexa_login() -> None:
 async def run() -> None:
     await require_alexa_login()
     try:
-        await connect([(client, [hello, alexa_set_device])]).start()
+        await connect([(client, [alexa_set_device])]).start()
     finally:
         await alexa.forget_login()
 

@@ -1,0 +1,9 @@
+{
+  "name": "Toastyyy",
+  "short_name": "Toastyyy",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7DA10",
+  "theme_color": "#F7DA10",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

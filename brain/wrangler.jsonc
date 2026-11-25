@@ -3,5 +3,13 @@
   "name": "toastyyy-brain",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat"]
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "coffee.example.com", "custom_domain": true }],
+  "dev": { "host": "localhost:8787" },
+  "vars": {
+    "VOODOO_URL": "https://auth.example.com",
+    "OWNER_ID": "",
+    "TOAST_PERIOD": "8h"
+  }
 }

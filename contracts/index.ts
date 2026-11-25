@@ -1,10 +1,22 @@
 import { eventType } from "inngest";
 import { z } from "zod";
 
-export const helloSaidSchema = z.object({ name: z.string() });
+export const toastRequestSchema = z.object({ request_id: z.uuid() });
 
-export const helloSaid = eventType("toastyyy/hello.said", {
-  schema: helloSaidSchema,
+export const toastRequested = eventType("toastyyy/toast.requested", {
+  schema: toastRequestSchema,
+});
+
+export const approvalGranted = eventType("toastyyy/approval.granted", {
+  schema: toastRequestSchema,
+});
+
+export const approvalRejected = eventType("toastyyy/approval.rejected", {
+  schema: toastRequestSchema,
+});
+
+export const toastStarted = eventType("toastyyy/toast.started", {
+  schema: toastRequestSchema,
 });
 
 export const deviceSchema = z.enum(["toaster", "coffee"]);
@@ -29,7 +41,7 @@ export const deviceSet = eventType("toastyyy/device.set", {
 });
 
 export const schemas = {
-  HelloSaid: helloSaidSchema,
+  ToastRequest: toastRequestSchema,
   AlexaSetDeviceInput: alexaSetDeviceInputSchema,
   AlexaSetDeviceOutput: alexaSetDeviceOutputSchema,
 };
