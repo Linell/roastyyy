@@ -177,6 +177,10 @@
         "lever_down": {
           "type": "boolean"
         },
+        "remark": {
+          "type": "string",
+          "description": "The inspector's one-sentence take on the frames"
+        },
         "frames": {
           "type": "integer",
           "minimum": -9007199254740991,
@@ -188,6 +192,7 @@
         "request_id",
         "bread",
         "lever_down",
+        "remark",
         "frames"
       ]
     }

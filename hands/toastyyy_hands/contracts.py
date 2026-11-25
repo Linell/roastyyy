@@ -63,6 +63,9 @@ class BreadVerdict(BaseModel):
     request_id: UUID
     bread: bool
     lever_down: bool
+    remark: str = Field(
+        ..., description="The inspector's one-sentence take on the frames"
+    )
     frames: conint(ge=-9007199254740991, le=9007199254740991) = Field(
         ..., description='How many frames the verdict looked at'
     )
