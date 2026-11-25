@@ -1,0 +1,12 @@
+{
+  "name": "toastyyy",
+  "private": true,
+  "packageManager": "pnpm@10.15.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "gen": "pnpm --filter @toastyyy/contracts gen",
+    "typecheck": "pnpm -r exec tsc -p ."
+  }
+}

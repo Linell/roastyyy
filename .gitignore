@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+
+# Local state
+.wrangler/
+.alexa/
+
+# Secrets (commit the .example files)
+.dev.vars
+.env

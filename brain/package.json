@@ -1,0 +1,18 @@
+{
+  "name": "@toastyyy/brain",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev"
+  },
+  "dependencies": {
+    "@toastyyy/contracts": "workspace:*",
+    "hono": "^4.13.22",
+    "inngest": "^4.27.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261125.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.168.0"
+  }
+}
