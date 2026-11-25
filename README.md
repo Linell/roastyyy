@@ -2,7 +2,7 @@
 
 One toast run across both apps. Anyone can watch it, and only the owner can approve it:
 
-`toast.requested` → y1 human approval → take-photo (hands, 8 frames) → plug on (hands) → `toast.started` → sleep 3m → plug off (hands)
+`toast.requested` → y1 human approval → y3 bread forensics (take-photo in hands, 8 frames, batched verdict) → plug on (hands) → `toast.started` → sleep 3m → plug off (hands)
 
 ```
 contracts/  Zod events via eventType(); gen.ts → contracts.schema.json → Pydantic
@@ -105,7 +105,13 @@ How a frame gets from hands to the page:
 1. `make-toast` signs 8 upload URLs (`sign-frame-uploads`: HMAC over `PUT <key> <expires>` with `FRAME_SECRET`, valid for 5 minutes) and invokes `take-photo`.
 2. Hands PUTs each JPEG to brain. Brain writes it to R2 (`FRAMES` binding; `wrangler dev` emulates R2 locally) and publishes `{ request_id, key, url }` to the `frame` topic.
 3. The page adds each frame to a filmstrip under the stages as it arrives.
-4. Hands sends one `toastyyy/photo.captured { request_id, key }` per frame, for `bread-forensics` to batch later.
+4. Hands sends one `toastyyy/photo.captured { request_id, key }` per frame.
+
+## Bread forensics (y3)
+
+`bread-forensics` batches `photo.captured` (max 8, 10s timeout, keyed on `request_id`), so one run sees all 8 frames. It sends `toastyyy/bread.verdict { request_id, bread, lever_down, frames }`.
+
+`make-toast` starts the `approval-y3-bread-forensics` wait (1m timeout) in parallel with the `take-photo` invoke, because a wait only catches events sent after it starts. No verdict, no bread, or lever up throws `NonRetriableError` with a roast, and `onFailure` shows it on the page.
 
 ## Regenerate contracts
 
@@ -140,9 +146,10 @@ Commit `hands/toastyyy_hands/contracts.py` along with the schema change. `pnpm t
 - **Toasting sleep is fixed at 3m**, including in dev.
 - **Frames are never deleted.** Add an R2 lifecycle rule (say, 7 days) before deploying.
 - **Deploying frames needs setup:** `wrangler r2 bucket create toastyyy-frames` and `wrangler secret put FRAME_SECRET`.
-- **No bread verdict yet.** `make-toast` takes the photos and moves on. The `bread.verdict` wait (started in parallel with the `take-photo` invoke), `bread-forensics`, and the roast come next.
+- **Bread verdict is a stub.** `inspect()` in `bread-forensics.ts` always returns bread and lever down; it doesn't look at the frames. The vision call waits for the user's own agent (not `step.ai.infer`). During development the camera sees a person at a desk, so the first real prompt will need dev stand-ins.
+- **Roast path untested.** The stub never fails, so the no-bread and lever-up roasts haven't run.
 - **Filmstrip not checked in a browser.** The upload, R2, realtime publish, and 8 `photo.captured` events were verified end to end against the Dev Server; the page rendering wasn't.
-- **Not built yet:** the CI check for a stale `contracts.py`, calendar (y2), the bread verdict (y3), web push and the service worker, check-coffee, announce-toast, scorers, MCP, and the toast-o-clock cron.
+- **Not built yet:** the CI check for a stale `contracts.py`, calendar (y2), the real bread vision check (y3), web push and the service worker, check-coffee, announce-toast, scorers, MCP, and the toast-o-clock cron.
 
 ### Carried over
 

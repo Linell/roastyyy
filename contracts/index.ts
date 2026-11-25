@@ -67,6 +67,17 @@ export const photoCaptured = eventType("toastyyy/photo.captured", {
   schema: photoCapturedSchema,
 });
 
+export const breadVerdictSchema = z.object({
+  request_id: z.uuid(),
+  bread: z.boolean(),
+  lever_down: z.boolean(),
+  frames: z.number().int().describe("How many frames the verdict looked at"),
+});
+
+export const breadVerdict = eventType("toastyyy/bread.verdict", {
+  schema: breadVerdictSchema,
+});
+
 export const schemas = {
   ToastRequest: toastRequestSchema,
   AlexaSetDeviceInput: alexaSetDeviceInputSchema,
@@ -74,4 +85,5 @@ export const schemas = {
   TakePhotoInput: takePhotoInputSchema,
   TakePhotoOutput: takePhotoOutputSchema,
   PhotoCaptured: photoCapturedSchema,
+  BreadVerdict: breadVerdictSchema,
 };

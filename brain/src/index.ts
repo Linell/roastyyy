@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { identify, requireOwner } from "./auth.ts";
 import { inngest, requestToast, toastChannel } from "./client.ts";
 import { isFrameKey, uploadAllowed } from "./frames.ts";
+import { breadForensics } from "./functions/bread-forensics.ts";
 import { makeToast } from "./functions/make-toast.ts";
 
 const app = new Hono();
@@ -86,6 +87,6 @@ app.post("/toast/:id/reject", requireOwner, async (c) => {
   return c.json({ request_id });
 });
 
-app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [makeToast] }));
+app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [makeToast, breadForensics] }));
 
 export default app;

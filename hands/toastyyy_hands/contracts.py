@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import AnyUrl, BaseModel, Field, RootModel
+from pydantic import AnyUrl, BaseModel, Field, RootModel, conint
 
 
 class ToastRequest(BaseModel):
@@ -59,6 +59,15 @@ class PhotoCaptured(BaseModel):
     key: str
 
 
+class BreadVerdict(BaseModel):
+    request_id: UUID
+    bread: bool
+    lever_down: bool
+    frames: conint(ge=-9007199254740991, le=9007199254740991) = Field(
+        ..., description='How many frames the verdict looked at'
+    )
+
+
 class Contract(
     RootModel[
         ToastRequest
@@ -67,6 +76,7 @@ class Contract(
         | TakePhotoInput
         | TakePhotoOutput
         | PhotoCaptured
+        | BreadVerdict
     ]
 ):
     root: (
@@ -76,4 +86,5 @@ class Contract(
         | TakePhotoInput
         | TakePhotoOutput
         | PhotoCaptured
+        | BreadVerdict
     ) = Field(..., title='Contract')
