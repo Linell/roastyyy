@@ -76,6 +76,7 @@ export const makeToast = inngest.createFunction(
     await step.invoke("plug-on", {
       function: alexaSetDevice,
       data: { device: "toaster", power: "on" },
+      timeout: "1m",
     });
     await step.sendEvent("toast-started", toastStarted.create({ request_id }));
     await publishStage("toasting");
@@ -83,6 +84,7 @@ export const makeToast = inngest.createFunction(
     await step.invoke("plug-off", {
       function: alexaSetDevice,
       data: { device: "toaster", power: "off" },
+      timeout: "1m",
     });
     await publishStage("done");
   },

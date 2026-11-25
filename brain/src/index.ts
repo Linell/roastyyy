@@ -12,7 +12,7 @@ import { isFrameKey, uploadAllowed } from "./frames.ts";
 import { breadForensics } from "./functions/bread-forensics.ts";
 import { makeToast } from "./functions/make-toast.ts";
 import { mcpTokenStore } from "./mcp-token-store.ts";
-import { latestRun, recordProgress } from "./runs.ts";
+import { activeRun, pastRuns, recordProgress } from "./runs.ts";
 
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
@@ -44,7 +44,9 @@ app.get("/realtime/token", async (c) => {
   return c.json({ key, apiBaseUrl, channel: toastChannel.name, topics });
 });
 
-app.get("/runs/latest", async (c) => c.json(await latestRun()));
+app.get("/runs/active", async (c) => c.json(await activeRun()));
+
+app.get("/runs", async (c) => c.json(await pastRuns()));
 
 app.put("/frames/:request_id/:file", async (c) => {
   const key = frameKeyParam(c);

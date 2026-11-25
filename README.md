@@ -29,7 +29,7 @@ hands/      uv project, Connect worker (app id toastyyy-hands): alexa-set-device
 
 The browser never holds an Inngest key. Owner routes send events from the Worker.
 
-`make-toast` is debounced 5s (2m timeout) and throttled to 1 per `TOAST_PERIOD` (`8h` in prod, `1m` in `.dev.vars`). It publishes each stage to the `toast` channel and records it in the D1 `toast_runs` table (one row per `request_id`), each write in its own step so replays don't rewrite old stages. On load the page subscribes, then fetches `GET /runs/latest` to pick up a run already in flight, for example after the calendar sign-in redirect. `onFailure` publishes the error message, for example "Approval expired, toast denied" after 10 minutes without approval.
+`make-toast` is debounced 5s (2m timeout) and throttled to 1 per `TOAST_PERIOD` (`8h` in prod, `1m` in `.dev.vars`). It publishes each stage to the `toast` channel and records it in the D1 `toast_runs` table (one row per `request_id`), each write in its own step so replays don't rewrite old stages. On load the page subscribes, then fetches `GET /runs/active` to pick up a run past `requested` and not yet finished, for example after the calendar sign-in redirect. Below the main card, "Past seshes" lists the last 20 finished runs from `GET /runs` (outcome, message, and frames listed from R2 by `request_id/` prefix). It refreshes when a run finishes. Anyone can see it, same as live progress. `onFailure` publishes the error message, for example "Approval expired, toast denied" after 10 minutes without approval.
 
 ### Auth
 
@@ -60,7 +60,7 @@ npx inngest-cli@latest dev --no-discovery -u http://localhost:8787/api/inngest
 
 1. Open http://localhost:8787 and click **Request Toast**. The page shows "Requested", then "y1 · Human approval" once the 5s debounce ends.
 2. Click **Yes I Want Toast**. The webcam takes 8 frames for bread forensics, and the page shows them. Then the toaster (the office lights, for now) turns on, then off after 3 minutes.
-3. The `make-toast` trace in http://localhost:8288 shows `approval-y1-human`, the `toast-oracle` start and result, `sign-frame-uploads`, `approval-y3-bread-forensics`, `take-photo`, `plug-on`, `toast-started`, `toasting`, `plug-off`, plus a `publish-<stage>` step per stage.
+3. The `make-toast` trace in http://localhost:8288 shows `approval-y1-human`, the `toast-oracle` start and result, `sign-frame-uploads`, `approval-y3-bread-forensics`, `take-photo`, `plug-on`, `toast-started`, `toasting`, `plug-off`, plus a `record-<stage>` and `publish-<stage>` step per stage (`record-denied` and `publish-denied` in `onFailure`).
 
 **Not Today, Toastyyy** cancels the run. If nobody answers for 10 minutes, the run fails, and the page shows "Approval expired, toast denied".
 
@@ -112,7 +112,7 @@ How a frame gets from hands to the page:
 
 ## Bread forensics (y3)
 
-`bread-forensics` batches `photo.captured` (max 8, 10s timeout, keyed on `request_id`), so one run sees all 8 frames. It asks the `bread-inspector` agent with `breadInspector.start({ request_id, keys }).result()`. The agent reads the JPEGs from R2, hands them to the model as image blocks, and the model answers through a `file_verdict` tool, so the result is typed `{ bread, lever_down, remark }`. A person typing at a computer counts as development: the inspector says so in `remark` and rules both true. `bread-forensics` then sends `toastyyy/bread.verdict { request_id, bread, lever_down, remark, frames }`.
+`bread-forensics` batches `photo.captured` (max 8, 10s timeout, keyed on `request_id`), so one run sees all 8 frames. It asks the `bread-inspector` agent with `breadInspector.start({ request_id, keys }).result()`. The agent reads the JPEGs from R2, hands them to the model as image blocks, and the model answers through a `file_verdict` tool, so the result is typed `{ bread, lever_down, remark }`. A person facing the camera counts as development (a laptop webcam): the inspector says so in `remark` and rules both true. `bread-forensics` then sends `toastyyy/bread.verdict { request_id, bread, lever_down, remark, frames }`.
 
 `make-toast` starts the `approval-y3-bread-forensics` wait (1m timeout) in parallel with the `take-photo` invoke, because a wait only catches events sent after it starts. No verdict, no bread, or lever up throws `NonRetriableError` with a roast, and `onFailure` shows it on the page.
 
@@ -166,8 +166,8 @@ Commit `hands/toastyyy_hands/contracts.py` along with the schema change. `pnpm t
 - **Frames are re-read from R2 on each replay of `bread-inspector`.** They're read outside a step, so no frame bytes are saved as step output.
 - **Deploy config is incomplete.** `OWNER_ID` is empty in `wrangler.jsonc`, so nobody is the owner in prod until it's set. `VOODOO_URL` is a guess (`https://auth.example.com`). Not deployed.
 - **Forks must change the domain.** `wrangler.jsonc` hard-codes the author's custom domain (`routes`, `BRAIN_URL`) and auth server (`VOODOO_URL`).
-- **Late joiners lose frames and the calendar link.** `/runs/latest` restores the stage and approve buttons, but frames and the calendar `connect_url` published before load aren't replayed.
-- **Debounced requests leave `requested` rows.** Every `POST /toast` writes a `toast_runs` row, and the debounced-away ones stay at `requested` forever. Filter or clean them up before listing runs.
+- **Late joiners lose frames and the calendar link.** `/runs/active` restores the stage and approve buttons, but frames and the calendar `connect_url` published before load aren't replayed.
+- **Debounced and throttle-queued requests leave `requested` rows.** Every `POST /toast` writes a `toast_runs` row, and the debounced-away ones stay at `requested` forever. `/runs` and `/runs/active` skip `requested`, so a reload during the 5s debounce shows nothing until the run reaches y1.
 - **No reconnect.** The subscribe token expires after 60s. That's fine for connecting, but if the WebSocket drops, the page needs a reload.
 - **Debounced requests flash.** Each `POST /toast` publishes `requested` with its own `request_id`. Only the last one runs.
 - **Toasting sleep is fixed at 3m**, including in dev.

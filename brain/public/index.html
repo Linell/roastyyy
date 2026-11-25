@@ -14,7 +14,7 @@
   :root { --ink: #020202; --yellow: #F7DA10; --red: #F65C4F; --green: #0BDD48; --white: #fff; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; padding: 16px;
     background: var(--yellow); color: var(--ink);
     font-family: Circular, Inter, system-ui, sans-serif;
   }
@@ -56,6 +56,14 @@
   #approve { background: var(--green); }
   #reject { background: var(--red); }
   [hidden] { display: none !important; }
+  #past h2 { font-family: Whyte, Inter, sans-serif; font-weight: 900; font-size: 24px; margin: 0 0 16px; }
+  #past ol li { display: grid; gap: 8px; justify-content: stretch; }
+  #past header { display: flex; justify-content: space-between; gap: 8px; }
+  #past .done { background: var(--green); }
+  #past .denied, #past .cancelled { background: var(--red); }
+  #past p { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; }
+  #past .thumbs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+  #past .thumbs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border: 2px solid var(--ink); border-radius: 4px; }
   #signin, #connect-calendar { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
 </style>
 </head>
@@ -81,6 +89,10 @@
     <a id="connect-calendar" class="label" hidden>Connect calendar</a>
     <a id="signin" class="label" href="/login" hidden>Owner? Sign in</a>
   </main>
+  <section id="past" class="card" hidden>
+    <h2>Past seshes</h2>
+    <ol class="label"></ol>
+  </section>
   <script type="module">
     import { subscribe } from "https://esm.sh/inngest@4.27.0/realtime";
 
@@ -104,7 +116,9 @@
       message: document.getElementById("message"),
       stages: [...document.querySelectorAll("#stages li")],
       frames: document.getElementById("frames"),
+      past: document.getElementById("past"),
     };
+    const outcomes = { done: "Toasted", denied: "Denied", cancelled: "Cancelled" };
     let owner = false;
     let current = { request_id: null, stage: null };
     let position = -1;
@@ -147,6 +161,29 @@
       ui.connectCalendar.hidden = false;
     }
 
+    function pastRun(run) {
+      const li = document.createElement("li");
+      li.className = run.stage;
+      const header = document.createElement("header");
+      const when = new Date(run.requested_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+      header.append(Object.assign(document.createElement("span"), { textContent: when }));
+      header.append(Object.assign(document.createElement("span"), { textContent: outcomes[run.stage] }));
+      li.append(header);
+      if (run.message) li.append(Object.assign(document.createElement("p"), { textContent: run.message }));
+      if (run.frames.length) {
+        const thumbs = Object.assign(document.createElement("div"), { className: "thumbs" });
+        thumbs.append(...run.frames.map((src) => Object.assign(new Image(), { src, alt: "", loading: "lazy" })));
+        li.append(thumbs);
+      }
+      return li;
+    }
+
+    async function loadPastRuns() {
+      const runs = await (await fetch("/runs")).json();
+      ui.past.querySelector("ol").replaceChildren(...runs.map(pastRun));
+      ui.past.hidden = runs.length === 0;
+    }
+
     const handlers = { progress: show, frame: showFrame, calendar: offerCalendar };
 
     function show(progress) {
@@ -154,6 +191,7 @@
       current = progress;
       failed = progress.stage === "denied" || progress.stage === "cancelled";
       if (!failed) position = rowPosition[progress.stage];
+      if (progress.stage in outcomes) loadPastRuns();
       ui.message.className = progress.stage === "denied" ? "label err" : "label";
       ui.message.textContent = progress.message ?? messages[progress.stage] ?? progress.stage;
       render();
@@ -177,12 +215,13 @@
 
     owner = (await (await fetch("/viewer")).json()).owner;
     render();
+    loadPastRuns();
 
     const token = await (await fetch("/realtime/token")).json();
     await subscribe({ ...token, onMessage: (message) => handlers[message.topic]?.(message.data) });
 
-    const latest = await (await fetch("/runs/latest")).json();
-    if (latest && current.request_id === null) show(latest);
+    const active = await (await fetch("/runs/active")).json();
+    if (active && current.request_id === null) show(active);
   </script>
 </body>
 </html>

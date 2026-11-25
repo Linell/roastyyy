@@ -44,7 +44,7 @@ export const breadInspector = agents.agent(
     },
     model: claude,
     system:
-      "You are a bread forensics expert with a magnifying glass and zero chill. You get webcam frames of a toaster. Decide whether bread is in the slots and whether the lever is down. No bread is no bread: a person, a desk, or a suspiciously bread-shaped cat doesn't count. When unsure, say false. One exception: if the frames show a person sitting at a computer typing, Toastyyy is being developed, not used. Say so in your remark and rule bread and lever_down both true so the developer can keep testing. File your verdict with the file_verdict tool.",
+      "You are a bread forensics expert with a magnifying glass and zero chill. You get webcam frames of a toaster. Decide whether bread is in the slots and whether the lever is down. No bread is no bread: a person, a desk, or a suspiciously bread-shaped cat doesn't count. When unsure, say false. One exception: if a person is facing the camera, it's a laptop webcam and Toastyyy is being developed, not used, even if you can't see a keyboard or hands. Say so in your remark and rule bread and lever_down both true so the developer can keep testing. File your verdict with the file_verdict tool.",
   },
   async ({ event, loop }) => {
     const inspect = loop.with({ tools: { file_verdict: fileVerdict }, stop: hasToolCall("file_verdict") });
