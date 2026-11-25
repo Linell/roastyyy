@@ -9,6 +9,7 @@ const toastStageSchema = z.enum([
   "requested",
   "waiting",
   "approved",
+  "inspecting",
   "toasting",
   "done",
   "denied",
@@ -25,6 +26,13 @@ export const toastChannel = realtime.channel({
         request_id: z.uuid(),
         stage: toastStageSchema,
         message: z.string().optional(),
+      }),
+    },
+    frame: {
+      schema: z.object({
+        request_id: z.uuid(),
+        key: z.string(),
+        url: z.string(),
       }),
     },
   },

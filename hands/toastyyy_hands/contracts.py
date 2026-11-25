@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, Field, RootModel
+from pydantic import AnyUrl, BaseModel, Field, RootModel
 
 
 class ToastRequest(BaseModel):
@@ -38,7 +38,42 @@ class AlexaSetDeviceOutput(BaseModel):
     )
 
 
-class Contract(RootModel[ToastRequest | AlexaSetDeviceInput | AlexaSetDeviceOutput]):
-    root: ToastRequest | AlexaSetDeviceInput | AlexaSetDeviceOutput = Field(
-        ..., title='Contract'
+class Frame(BaseModel):
+    key: str = Field(..., description='R2 object key, also the path under /frames/')
+    upload_url: AnyUrl = Field(
+        ..., description='Signed, short-lived PUT URL for one JPEG'
     )
+
+
+class TakePhotoInput(BaseModel):
+    request_id: UUID
+    frames: list[Frame] = Field(..., min_length=1)
+
+
+class TakePhotoOutput(BaseModel):
+    keys: list[str]
+
+
+class PhotoCaptured(BaseModel):
+    request_id: UUID
+    key: str
+
+
+class Contract(
+    RootModel[
+        ToastRequest
+        | AlexaSetDeviceInput
+        | AlexaSetDeviceOutput
+        | TakePhotoInput
+        | TakePhotoOutput
+        | PhotoCaptured
+    ]
+):
+    root: (
+        ToastRequest
+        | AlexaSetDeviceInput
+        | AlexaSetDeviceOutput
+        | TakePhotoInput
+        | TakePhotoOutput
+        | PhotoCaptured
+    ) = Field(..., title='Contract')

@@ -40,8 +40,38 @@ export const deviceSet = eventType("toastyyy/device.set", {
   schema: alexaSetDeviceInputSchema,
 });
 
+export const frameUploadSchema = z.object({
+  key: z.string().describe("R2 object key, also the path under /frames/"),
+  upload_url: z.url().describe("Signed, short-lived PUT URL for one JPEG"),
+});
+
+export const takePhotoInputSchema = z.object({
+  request_id: z.uuid(),
+  frames: z.array(frameUploadSchema).min(1),
+});
+
+export const takePhotoOutputSchema = z.object({
+  keys: z.array(z.string()),
+});
+
+export const photoRequested = eventType("toastyyy/photo.requested", {
+  schema: takePhotoInputSchema,
+});
+
+export const photoCapturedSchema = z.object({
+  request_id: z.uuid(),
+  key: z.string(),
+});
+
+export const photoCaptured = eventType("toastyyy/photo.captured", {
+  schema: photoCapturedSchema,
+});
+
 export const schemas = {
   ToastRequest: toastRequestSchema,
   AlexaSetDeviceInput: alexaSetDeviceInputSchema,
   AlexaSetDeviceOutput: alexaSetDeviceOutputSchema,
+  TakePhotoInput: takePhotoInputSchema,
+  TakePhotoOutput: takePhotoOutputSchema,
+  PhotoCaptured: photoCapturedSchema,
 };

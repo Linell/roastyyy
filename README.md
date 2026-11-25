@@ -2,12 +2,12 @@
 
 One toast run across both apps. Anyone can watch it, and only the owner can approve it:
 
-`toast.requested` → y1 human approval → plug on (hands) → `toast.started` → sleep 3m → plug off (hands)
+`toast.requested` → y1 human approval → take-photo (hands, 8 frames) → plug on (hands) → `toast.started` → sleep 3m → plug off (hands)
 
 ```
 contracts/  Zod events via eventType(); gen.ts → contracts.schema.json → Pydantic
 brain/      Hono on Workers: make-toast, live view (Inngest Realtime), owner routes, PWA shell in public/
-hands/      uv project, Connect worker (app id toastyyy-hands): alexa-set-device
+hands/      uv project, Connect worker (app id toastyyy-hands): alexa-set-device, take-photo
 ```
 
 ## Brain
@@ -17,6 +17,8 @@ hands/      uv project, Connect worker (app id toastyyy-hands): alexa-set-device
 | `GET /` | anyone | PWA shell (`public/`), live progress for the current run |
 | `GET /viewer` | anyone | `{ owner }`, which tells the page whether to show buttons |
 | `GET /realtime/token` | anyone | subscribe-only Realtime token for the `toast` channel |
+| `GET /frames/:request_id/:n.jpg` | anyone | one webcam frame from R2 |
+| `PUT /frames/:request_id/:n.jpg` | signed URL | hands uploads a frame; brain stores it in R2 and publishes it to the `frame` topic |
 | `GET /login` | owner | sends signed-out visitors to voodoo, then back to `/` |
 | `POST /toast` | owner | `requestToast()` sends `toast.requested` |
 | `POST /toast/:id/approve` | owner | sends `approval.granted` |
@@ -84,6 +86,27 @@ If a run fails with `could not find function with ID: toastyyy-hands-alexa-set-d
 
 `alexa-set-device` has concurrency 1 on the `"alexa"` key (env scope), so commands run one at a time. Sending and confirming happen inside one `set-power` step because concurrency limits running steps, not runs: a separate confirm step would let another command run in between. It also gives `toaster` priority over `coffee`.
 
+## Webcam (hands)
+
+`hands/take-photo` grabs frames with `ffmpeg` (AVFoundation) and uploads each one to a signed URL that brain made. Install ffmpeg on the hands machine with `brew install ffmpeg`.
+
+1. Pick the camera that faces the toaster and put its name in `CAMERA_NAME` in `hands/.env`. Use the name, not an index: Continuity Camera puts an iPhone in the list, and indexes shift.
+   ```sh
+   cd hands
+   uv run python -m toastyyy_hands.camera list
+   uv run python -m toastyyy_hands.camera snap          # 8 frames into ./snaps/ to check framing
+   ```
+2. The first `snap` triggers macOS's camera prompt. Permission goes to the app that launched the process (Terminal, iTerm, …). Under launchd it has to be granted again.
+
+One capture records 1280×720 at 30fps, drops the first second while auto-exposure settles, and keeps 8 frames at 4fps (about 80 KB each). It takes about 3s. Concurrency is 1 on the `"camera"` key.
+
+How a frame gets from hands to the page:
+
+1. `make-toast` signs 8 upload URLs (`sign-frame-uploads`: HMAC over `PUT <key> <expires>` with `FRAME_SECRET`, valid for 5 minutes) and invokes `take-photo`.
+2. Hands PUTs each JPEG to brain. Brain writes it to R2 (`FRAMES` binding; `wrangler dev` emulates R2 locally) and publishes `{ request_id, key, url }` to the `frame` topic.
+3. The page adds each frame to a filmstrip under the stages as it arrives.
+4. Hands sends one `toastyyy/photo.captured { request_id, key }` per frame, for `bread-forensics` to batch later.
+
 ## Regenerate contracts
 
 ```sh
@@ -103,6 +126,9 @@ Commit `hands/toastyyy_hands/contracts.py` along with the schema change. `pnpm t
 - **Voodoo auth** isn't in the spec. It's isolated in `brain/src/auth.ts`.
 - **Realtime.** TS SDK v4 has Realtime built in (`inngest/realtime`). It uses only `fetch` and `WebSocket`, so it runs on Workers. Verified with the Dev Server: `step.realtime.publish` from `make-toast` and `inngest.realtime.publish` from routes. The page imports `subscribe` from `esm.sh/inngest@4.27.0/realtime`, so the live view depends on esm.sh.
 - **Two stages come from routes, not `make-toast`.** `POST /toast` publishes `requested` so the page responds during the 30s debounce. `POST /toast/:id/reject` publishes `cancelled`, because a cancelled run can't publish.
+- **Frame uploads go through brain, not presigned R2 URLs.** Local `wrangler dev` has no S3 API, so brain signs its own `PUT /frames/...` URLs and writes through the R2 binding. Hands never holds bucket keys, and no S3 credentials exist anywhere.
+- **`photo.captured` carries an R2 key, not a public URL.** A vision model can't fetch `localhost`, so `bread-forensics` will read the bytes from R2 itself. The batch stays small either way.
+- **`take-photo` is triggered by `toastyyy/photo.requested`.** Python functions need a trigger. Nothing sends that event; brain invokes the function.
 - **Open question: priority.** The spec's Day 10 keys priority on `event.data.approvals >= 3`. Approvals aren't tracked, so `alexa-set-device` keys on `event.data.device == 'toaster'` instead. Decide which one to keep.
 
 ### Gaps
@@ -112,7 +138,11 @@ Commit `hands/toastyyy_hands/contracts.py` along with the schema change. `pnpm t
 - **No reconnect.** The subscribe token expires after 60s. That's fine for connecting, but if the WebSocket drops, the page needs a reload.
 - **Debounced requests flash.** Each `POST /toast` publishes `requested` with its own `request_id`. Only the last one runs.
 - **Toasting sleep is fixed at 3m**, including in dev.
-- **Not built yet:** the CI check for a stale `contracts.py`, calendar (y2), bread forensics (y3), web push and the service worker, check-coffee, announce-toast, scorers, MCP, and the toast-o-clock cron.
+- **Frames are never deleted.** Add an R2 lifecycle rule (say, 7 days) before deploying.
+- **Deploying frames needs setup:** `wrangler r2 bucket create toastyyy-frames` and `wrangler secret put FRAME_SECRET`.
+- **No bread verdict yet.** `make-toast` takes the photos and moves on. The `bread.verdict` wait (started in parallel with the `take-photo` invoke), `bread-forensics`, and the roast come next.
+- **Filmstrip not checked in a browser.** The upload, R2, realtime publish, and 8 `photo.captured` events were verified end to end against the Dev Server; the page rendering wasn't.
+- **Not built yet:** the CI check for a stale `contracts.py`, calendar (y2), the bread verdict (y3), web push and the service worker, check-coffee, announce-toast, scorers, MCP, and the toast-o-clock cron.
 
 ### Carried over
 

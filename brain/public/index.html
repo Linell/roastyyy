@@ -34,6 +34,13 @@
   li.reached { background: var(--green); }
   li.current { background: var(--yellow); }
   li.failed { background: var(--red); }
+  #frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 16px; }
+  #frames img {
+    width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block;
+    border: 3px solid var(--ink); border-radius: 8px; background: var(--yellow);
+    animation: develop .4s ease-out;
+  }
+  @keyframes develop { from { opacity: 0; filter: brightness(2.5); } }
   #message { min-height: 1.2em; margin: 16px 0 0; text-align: center; }
   #message.err { color: var(--red); }
   .actions { display: grid; gap: 16px; margin-top: 24px; }
@@ -59,9 +66,11 @@
     <ol id="stages" class="label">
       <li data-stage="requested">Requested <span></span></li>
       <li data-stage="waiting">y1 · Human approval <span></span></li>
+      <li data-stage="inspecting">y3 · Bread forensics <span></span></li>
       <li data-stage="toasting">Toasting <span></span></li>
       <li data-stage="done">Toast <span></span></li>
     </ol>
+    <div id="frames" hidden></div>
     <p id="message" class="label">Waiting for someone to want toast.</p>
     <div class="actions">
       <button id="request" hidden>Request Toast</button>
@@ -73,11 +82,12 @@
   <script type="module">
     import { subscribe } from "https://esm.sh/inngest@4.27.0/realtime";
 
-    const rowPosition = { requested: 0, waiting: 1, approved: 2, toasting: 2, done: 4 };
+    const rowPosition = { requested: 0, waiting: 1, approved: 2, inspecting: 2, toasting: 3, done: 5 };
     const messages = {
       requested: "Toast requested. Debouncing hunger…",
       waiting: "Waiting for y1: a human has to want this.",
-      approved: "Approved. Plugging in the toaster…",
+      approved: "Approved.",
+      inspecting: "Photographing the toaster for bread forensics…",
       toasting: "Toasting.",
       done: "Toast is done.",
       cancelled: "Not today. Toast cancelled.",
@@ -89,6 +99,7 @@
       signin: document.getElementById("signin"),
       message: document.getElementById("message"),
       stages: [...document.querySelectorAll("#stages li")],
+      frames: document.getElementById("frames"),
     };
     let owner = false;
     let current = { request_id: null, stage: null };
@@ -114,7 +125,21 @@
       ui.signin.hidden = owner;
     }
 
+    function startRun(request_id) {
+      if (current.request_id === request_id) return;
+      ui.frames.replaceChildren();
+      ui.frames.hidden = true;
+    }
+
+    function showFrame(frame) {
+      if (frame.request_id !== current.request_id) return;
+      const img = Object.assign(new Image(), { src: frame.url, alt: `Frame ${frame.key}` });
+      ui.frames.append(img);
+      ui.frames.hidden = false;
+    }
+
     function show(progress) {
+      startRun(progress.request_id);
       current = progress;
       failed = progress.stage === "denied" || progress.stage === "cancelled";
       if (!failed) position = rowPosition[progress.stage];
@@ -143,7 +168,7 @@
     render();
 
     const token = await (await fetch("/realtime/token")).json();
-    await subscribe({ ...token, onMessage: (message) => show(message.data) });
+    await subscribe({ ...token, onMessage: (message) => (message.topic === "frame" ? showFrame : show)(message.data) });
   </script>
 </body>
 </html>

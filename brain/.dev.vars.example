@@ -3,3 +3,5 @@ VOODOO_URL=http://localhost:8080
 OWNER_ID=
 OWNER_BYPASS=1
 TOAST_PERIOD=1m
+BRAIN_URL=http://localhost:8787
+FRAME_SECRET=local-frame-secret

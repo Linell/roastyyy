@@ -2,7 +2,8 @@ import { approvalGranted, approvalRejected, toastRequested, toastStarted } from 
 import { env } from "cloudflare:workers";
 import { NonRetriableError } from "inngest";
 import { inngest, toastChannel, type ToastStage } from "../client.ts";
-import { alexaSetDevice } from "../hands.ts";
+import { frameUploads } from "../frames.ts";
+import { alexaSetDevice, takePhoto } from "../hands.ts";
 
 const sameRequest = "async.data.request_id == event.data.request_id";
 
@@ -34,6 +35,14 @@ export const makeToast = inngest.createFunction(
     });
     if (!approval) throw new NonRetriableError("Approval expired, toast denied");
     await publishStage("approved");
+
+    await publishStage("inspecting");
+    const frames = await step.run("sign-frame-uploads", () => frameUploads(request_id));
+    await step.invoke("take-photo", {
+      function: takePhoto,
+      data: { request_id, frames },
+      timeout: "1m",
+    });
 
     await step.invoke("plug-on", {
       function: alexaSetDevice,

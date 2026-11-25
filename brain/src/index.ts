@@ -3,8 +3,10 @@ import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { serve } from "inngest/hono";
 import { getSubscriptionToken } from "inngest/realtime";
+import { env } from "cloudflare:workers";
 import { identify, requireOwner } from "./auth.ts";
 import { inngest, requestToast, toastChannel } from "./client.ts";
+import { isFrameKey, uploadAllowed } from "./frames.ts";
 import { makeToast } from "./functions/make-toast.ts";
 
 const app = new Hono();
@@ -25,9 +27,44 @@ app.get("/login", requireOwner, (c) => c.redirect("/"));
 app.get("/realtime/token", async (c) => {
   const { key, apiBaseUrl } = await getSubscriptionToken(inngest, {
     channel: toastChannel,
-    topics: ["progress"],
+    topics: ["progress", "frame"],
   });
-  return c.json({ key, apiBaseUrl, channel: toastChannel.name, topics: ["progress"] });
+  return c.json({ key, apiBaseUrl, channel: toastChannel.name, topics: ["progress", "frame"] });
+});
+
+const MAX_FRAME_BYTES = 2 * 1024 * 1024;
+
+function frameKeyParam(c: Context) {
+  const key = `${c.req.param("request_id")}/${c.req.param("file")}`;
+  if (!isFrameKey(key)) throw new HTTPException(404, { message: "No such frame" });
+  return key;
+}
+
+app.put("/frames/:request_id/:file", async (c) => {
+  const key = frameKeyParam(c);
+  if (!(await uploadAllowed(key, c.req.query("expires"), c.req.query("signature")))) {
+    return c.text("Bad or expired upload signature", 403);
+  }
+  if (c.req.header("content-type") !== "image/jpeg") return c.text("Frames are JPEGs", 415);
+  const jpeg = await c.req.arrayBuffer();
+  if (jpeg.byteLength > MAX_FRAME_BYTES) return c.text("Frame too large", 413);
+
+  await env.FRAMES.put(key, jpeg, { httpMetadata: { contentType: "image/jpeg" } });
+  await inngest.realtime.publish(toastChannel.frame, {
+    request_id: c.req.param("request_id"),
+    key,
+    url: `/frames/${key}`,
+  });
+  return c.body(null, 204);
+});
+
+app.get("/frames/:request_id/:file", async (c) => {
+  const frame = await env.FRAMES.get(frameKeyParam(c));
+  if (!frame) return c.text("No such frame", 404);
+  return c.body(frame.body, 200, {
+    "content-type": "image/jpeg",
+    "cache-control": "public, max-age=86400, immutable",
+  });
 });
 
 app.post("/toast", requireOwner, async (c) => {

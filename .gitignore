@@ -6,6 +6,7 @@ __pycache__/
 # Local state
 .wrangler/
 .alexa/
+hands/snaps/
 
 # Secrets (commit the .example files)
 .dev.vars
