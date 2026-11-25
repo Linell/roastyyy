@@ -1,3 +1,6 @@
 packages:
   - contracts
   - brain
+
+patchedDependencies:
+  inngest@4.26.3-agents.25: patches/inngest@4.26.3-agents.25.patch

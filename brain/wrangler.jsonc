@@ -6,12 +6,14 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": "./public" },
   "r2_buckets": [{ "binding": "FRAMES", "bucket_name": "toastyyy-frames" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "toastyyy-mcp-tokens", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
   "routes": [{ "pattern": "coffee.example.com", "custom_domain": true }],
   "dev": { "host": "localhost:8787" },
   "vars": {
     "VOODOO_URL": "https://auth.example.com",
     "BRAIN_URL": "https://coffee.example.com",
     "OWNER_ID": "",
-    "TOAST_PERIOD": "8h"
+    "TOAST_PERIOD": "8h",
+    "GOOGLE_CLIENT_ID": ""
   }
 }

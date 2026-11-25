@@ -1,3 +1,4 @@
+import { defaultTimezone } from "@toastyyy/contracts";
 import { env } from "cloudflare:workers";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
@@ -6,11 +7,13 @@ import { HTTPException } from "hono/http-exception";
 
 type Viewer = "owner" | "stranger" | "signed-out";
 
-const voodooIdBySession = new Map<string, { id: string; expiresAt: number }>();
+type VoodooUser = { id: string; timezone: string };
 
-async function voodooId(session: string): Promise<string | null> {
-  const cached = voodooIdBySession.get(session);
-  if (cached && cached.expiresAt > Date.now()) return cached.id;
+const voodooUserBySession = new Map<string, VoodooUser & { expiresAt: number }>();
+
+async function voodooUser(session: string): Promise<VoodooUser | null> {
+  const cached = voodooUserBySession.get(session);
+  if (cached && cached.expiresAt > Date.now()) return cached;
 
   const voodooDown = new HTTPException(503, { message: "Auth server unavailable" });
   const res = await fetch(`${env.VOODOO_URL}/me`, {
@@ -22,18 +25,25 @@ async function voodooId(session: string): Promise<string | null> {
   if (res.status === 401) return null;
   if (!res.ok) throw voodooDown;
 
-  const { id } = await res.json<{ id: string }>();
-  voodooIdBySession.set(session, { id, expiresAt: Date.now() + 60_000 });
-  return id;
+  const { id, timezone } = await res.json<{ id: string; timezone?: string }>();
+  const user = { id, timezone: timezone || defaultTimezone };
+  voodooUserBySession.set(session, { ...user, expiresAt: Date.now() + 60_000 });
+  return user;
 }
 
 export async function identify(c: Context): Promise<Viewer> {
   if (env.OWNER_BYPASS === "1") return "owner";
   const session = getCookie(c, "voodoo_session");
   if (!session) return "signed-out";
-  const id = await voodooId(session);
-  if (id === null) return "signed-out";
-  return id === env.OWNER_ID ? "owner" : "stranger";
+  const user = await voodooUser(session);
+  if (user === null) return "signed-out";
+  return user.id === env.OWNER_ID ? "owner" : "stranger";
+}
+
+export async function timezoneOf(c: Context): Promise<string> {
+  const session = getCookie(c, "voodoo_session");
+  if (env.OWNER_BYPASS === "1" || !session) return defaultTimezone;
+  return (await voodooUser(session))?.timezone ?? defaultTimezone;
 }
 
 export const requireOwner = createMiddleware(async (c, next) => {

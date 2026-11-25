@@ -2,13 +2,17 @@ import { approvalGranted, approvalRejected, toastRequestSchema } from "@toastyyy
 import { env } from "cloudflare:workers";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { mcpCallback } from "inngest/experimental";
 import { serve } from "inngest/hono";
 import { getSubscriptionToken } from "inngest/realtime";
-import { identify, requireOwner } from "./auth.ts";
-import { inngest, requestToast, toastChannel } from "./client.ts";
+import { googleClientSecret } from "./agents/calendar-clerk.ts";
+import { identify, requireOwner, timezoneOf } from "./auth.ts";
+import { agents, inngest, requestToast, toastChannel } from "./client.ts";
 import { isFrameKey, uploadAllowed } from "./frames.ts";
 import { breadForensics } from "./functions/bread-forensics.ts";
 import { makeToast } from "./functions/make-toast.ts";
+import { mcpTokenStore } from "./mcp-token-store.ts";
+import { latestRun, recordProgress } from "./runs.ts";
 
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
@@ -34,10 +38,13 @@ app.get("/viewer", async (c) => {
 app.get("/login", requireOwner, (c) => c.redirect("/"));
 
 app.get("/realtime/token", async (c) => {
-  const topics: ("progress" | "frame")[] = ["progress", "frame"];
+  const owner = (await identify(c).catch(() => "signed-out")) === "owner";
+  const topics: ("progress" | "frame" | "calendar")[] = owner ? ["progress", "frame", "calendar"] : ["progress", "frame"];
   const { key, apiBaseUrl } = await getSubscriptionToken(inngest, { channel: toastChannel, topics });
   return c.json({ key, apiBaseUrl, channel: toastChannel.name, topics });
 });
+
+app.get("/runs/latest", async (c) => c.json(await latestRun()));
 
 app.put("/frames/:request_id/:file", async (c) => {
   const key = frameKeyParam(c);
@@ -67,8 +74,10 @@ app.get("/frames/:request_id/:file", async (c) => {
 });
 
 app.post("/toast", requireOwner, async (c) => {
-  const request_id = await requestToast();
-  await inngest.realtime.publish(toastChannel.progress, { request_id, stage: "requested" });
+  const request_id = await requestToast(await timezoneOf(c));
+  const requested = { request_id, stage: "requested" as const };
+  await recordProgress(requested);
+  await inngest.realtime.publish(toastChannel.progress, requested);
   return c.json({ request_id });
 });
 
@@ -81,10 +90,26 @@ app.post("/toast/:request_id/approve", requireOwner, async (c) => {
 app.post("/toast/:request_id/reject", requireOwner, async (c) => {
   const request_id = requestIdParam(c);
   await inngest.send(approvalRejected.create({ request_id }));
-  await inngest.realtime.publish(toastChannel.progress, { request_id, stage: "cancelled" });
+  const cancelled = { request_id, stage: "cancelled" as const };
+  await recordProgress(cancelled);
+  await inngest.realtime.publish(toastChannel.progress, cancelled);
   return c.json({ request_id });
 });
 
-app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [makeToast, breadForensics] }));
+const finishCalendarSignIn = mcpCallback({
+  store: mcpTokenStore,
+  clientSecret: googleClientSecret,
+  send: (event) => inngest.send(event),
+});
+
+app.get("/mcp/callback", requireOwner, async (c) => {
+  const res = await finishCalendarSignIn(c.req.raw);
+  if (!res.ok) return res;
+  const headers = new Headers(res.headers);
+  headers.set("location", "/");
+  return new Response(null, { status: 302, headers });
+});
+
+app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [makeToast, breadForensics, ...agents.functions()] }));
 
 export default app;

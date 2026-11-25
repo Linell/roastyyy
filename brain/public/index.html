@@ -56,7 +56,7 @@
   #approve { background: var(--green); }
   #reject { background: var(--red); }
   [hidden] { display: none !important; }
-  #signin { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
+  #signin, #connect-calendar { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -66,6 +66,7 @@
     <ol id="stages" class="label">
       <li data-stage="requested">Requested <span></span></li>
       <li data-stage="waiting">y1 · Human approval <span></span></li>
+      <li data-stage="deliberating">y2 · Toast oracle <span></span></li>
       <li data-stage="inspecting">y3 · Bread forensics <span></span></li>
       <li data-stage="toasting">Toasting <span></span></li>
       <li data-stage="done">Toast <span></span></li>
@@ -77,16 +78,18 @@
       <button id="approve" hidden>Yes I Want Toast</button>
       <button id="reject" hidden>Not Today, Toastyyy</button>
     </div>
+    <a id="connect-calendar" class="label" hidden>Connect calendar</a>
     <a id="signin" class="label" href="/login" hidden>Owner? Sign in</a>
   </main>
   <script type="module">
     import { subscribe } from "https://esm.sh/inngest@4.27.0/realtime";
 
-    const rowPosition = { requested: 0, waiting: 1, approved: 2, inspecting: 2, toasting: 3, done: 5 };
+    const rowPosition = { requested: 0, waiting: 1, approved: 2, deliberating: 2, inspecting: 3, toasting: 4, done: 6 };
     const messages = {
       requested: "Toast requested. Debouncing hunger…",
       waiting: "Waiting for y1: a human has to want this.",
       approved: "Approved.",
+      deliberating: "Asking the toast oracle. It is consulting the calendar clerk…",
       inspecting: "Photographing the toaster for bread forensics…",
       toasting: "Toasting.",
       done: "Toast is done.",
@@ -97,6 +100,7 @@
       approve: document.getElementById("approve"),
       reject: document.getElementById("reject"),
       signin: document.getElementById("signin"),
+      connectCalendar: document.getElementById("connect-calendar"),
       message: document.getElementById("message"),
       stages: [...document.querySelectorAll("#stages li")],
       frames: document.getElementById("frames"),
@@ -138,6 +142,13 @@
       ui.frames.hidden = false;
     }
 
+    function offerCalendar({ connect_url }) {
+      ui.connectCalendar.href = connect_url;
+      ui.connectCalendar.hidden = false;
+    }
+
+    const handlers = { progress: show, frame: showFrame, calendar: offerCalendar };
+
     function show(progress) {
       startRun(progress.request_id);
       current = progress;
@@ -168,7 +179,10 @@
     render();
 
     const token = await (await fetch("/realtime/token")).json();
-    await subscribe({ ...token, onMessage: (message) => (message.topic === "frame" ? showFrame : show)(message.data) });
+    await subscribe({ ...token, onMessage: (message) => handlers[message.topic]?.(message.data) });
+
+    const latest = await (await fetch("/runs/latest")).json();
+    if (latest && current.request_id === null) show(latest);
   </script>
 </body>
 </html>

@@ -3,8 +3,10 @@ import { z } from "zod";
 
 export const toastRequestSchema = z.object({ request_id: z.uuid() });
 
+export const defaultTimezone = "America/Los_Angeles";
+
 export const toastRequested = eventType("toastyyy/toast.requested", {
-  schema: toastRequestSchema,
+  schema: toastRequestSchema.extend({ timezone: z.string().optional() }),
 });
 
 export const approvalGranted = eventType("toastyyy/approval.granted", {
@@ -71,6 +73,7 @@ export const breadVerdictSchema = z.object({
   request_id: z.uuid(),
   bread: z.boolean(),
   lever_down: z.boolean(),
+  remark: z.string().describe("The inspector's one-sentence take on the frames"),
   frames: z.number().int().describe("How many frames the verdict looked at"),
 });
 

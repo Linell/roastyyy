@@ -6,9 +6,10 @@
     "dev": "wrangler dev"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@toastyyy/contracts": "workspace:*",
     "hono": "^4.13.22",
-    "inngest": "^4.27.0",
+    "inngest": "4.26.3-agents.25",
     "zod": "^4.6.7"
   },
   "devDependencies": {

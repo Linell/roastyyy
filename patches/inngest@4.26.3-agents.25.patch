@@ -1,0 +1,296 @@
+diff --git a/components/sandbox/mcpClient.cjs b/components/sandbox/mcpClient.cjs
+index d6fb8e0e05e87bf98a0d055d5c864ce538872c2f..34844f73537df0eac006d2641a733ab279579d0c 100644
+--- a/components/sandbox/mcpClient.cjs
++++ b/components/sandbox/mcpClient.cjs
+@@ -1,5 +1,6 @@
+ const require_rolldown_runtime = require('../../_virtual/rolldown_runtime.cjs');
+ const require_NonRetriableError = require('../NonRetriableError.cjs');
++const require_mcpGuard = require('./mcpGuard.cjs');
+ const require_secret = require('./secret.cjs');
+ let hash_js = require("hash.js");
+ hash_js = require_rolldown_runtime.__toESM(hash_js);
+@@ -288,7 +289,7 @@ var McpClient = class {
+ 		try {
+ 			response = await (this.#options.fetch ?? fetch)(this.#options.url, {
+ 				method: "POST",
+-				redirect: "error",
++				redirect: "manual",
+ 				signal: timeout.signal,
+ 				headers: {
+ 					...auth.headers,
+@@ -304,6 +305,7 @@ var McpClient = class {
+ 			if (failedBeforeSend(error)) throw new McpUnavailableError(`Could not reach the MCP server: ${error.message}`, { cause: error });
+ 			throw new McpOutcomeUnknownError(`The connection to the MCP server failed: ${error.message}`, { cause: error });
+ 		}
++		await require_mcpGuard.refuseRedirect(response, this.#options.url);
+ 		if (response.ok || response.status === 404) return response;
+ 		await response.body?.cancel().catch(() => {});
+ 		if (response.status === 401) throw new McpAuthError(/resource_metadata/i.test(response.headers.get("www-authenticate") ?? "") ? "The MCP server requires OAuth: give tool.mcp() auth: { oauth: { user, redirectUri } }, or a bearer token with auth: { bearer: secret(...) }" : "The MCP server rejected the credentials (401)");
+diff --git a/components/sandbox/mcpClient.js b/components/sandbox/mcpClient.js
+index 71fb33214043fdb1f310a73061848b11bafda365..6ff1a9dcb92269e135fa5d652ba6a85a9b1317fc 100644
+--- a/components/sandbox/mcpClient.js
++++ b/components/sandbox/mcpClient.js
+@@ -1,4 +1,5 @@
+ import { NonRetriableError } from "../NonRetriableError.js";
++import { refuseRedirect } from "./mcpGuard.js";
+ import { redact } from "./secret.js";
+ import hashjs from "hash.js";
+ 
+@@ -286,7 +287,7 @@ var McpClient = class {
+ 		try {
+ 			response = await (this.#options.fetch ?? fetch)(this.#options.url, {
+ 				method: "POST",
+-				redirect: "error",
++				redirect: "manual",
+ 				signal: timeout.signal,
+ 				headers: {
+ 					...auth.headers,
+@@ -302,6 +303,7 @@ var McpClient = class {
+ 			if (failedBeforeSend(error)) throw new McpUnavailableError(`Could not reach the MCP server: ${error.message}`, { cause: error });
+ 			throw new McpOutcomeUnknownError(`The connection to the MCP server failed: ${error.message}`, { cause: error });
+ 		}
++		await refuseRedirect(response, this.#options.url);
+ 		if (response.ok || response.status === 404) return response;
+ 		await response.body?.cancel().catch(() => {});
+ 		if (response.status === 401) throw new McpAuthError(/resource_metadata/i.test(response.headers.get("www-authenticate") ?? "") ? "The MCP server requires OAuth: give tool.mcp() auth: { oauth: { user, redirectUri } }, or a bearer token with auth: { bearer: secret(...) }" : "The MCP server rejected the credentials (401)");
+diff --git a/components/sandbox/mcpGuard.cjs b/components/sandbox/mcpGuard.cjs
+index 4579c4b0d1cb474c615f9e0b439d0ca39cf69237..66a82930822131afc8eb08b5c1e8617a4c494895 100644
+--- a/components/sandbox/mcpGuard.cjs
++++ b/components/sandbox/mcpGuard.cjs
+@@ -1,3 +1,4 @@
++const require_NonRetriableError = require('../NonRetriableError.cjs');
+ const require_types = require('./types.cjs');
+ 
+ //#region src/components/sandbox/mcpGuard.ts
+@@ -8,7 +9,7 @@ const require_types = require('./types.cjs');
+ * https only, no private or internal addresses, and no credentials in the
+ * URL. `http:` is allowed for localhost only, for tests and the Dev Server.
+ *
+-* Redirects are refused where the requests are made (`redirect: "error"`).
++* Redirects are refused: requests use `redirect: "manual"` and a redirect that comes back is refused.
+ *
+ * The check reads the URL, not DNS: a public name that resolves to a private
+ * address is not caught here.
+@@ -130,7 +131,18 @@ const assertMcpUrl = (value, what, options = {}) => {
+ 	return url;
+ };
+ 
++const isRedirect = (response) => response.type === "opaqueredirect" || response.redirected || response.status >= 300 && response.status < 400;
++const refuseRedirect = async (response, url) => {
++	if (isRedirect(response)) {
++		await response.body?.cancel().catch(() => {});
++		throw new require_NonRetriableError.NonRetriableError(`tool.mcp() refuses redirects: ${new URL(url).origin} answered with one`);
++	}
++	return response;
++};
++
+ //#endregion
+ exports.assertMcpUrl = assertMcpUrl;
+ exports.isLoopbackUrl = isLoopbackUrl;
++exports.isRedirect = isRedirect;
++exports.refuseRedirect = refuseRedirect;
+ //# sourceMappingURL=mcpGuard.cjs.map
+\ No newline at end of file
+diff --git a/components/sandbox/mcpGuard.js b/components/sandbox/mcpGuard.js
+index 930d1255896b3f8c09e81883cd6456418d6b6883..154ce869b9d70a7a63e84f1d910eb384910231f1 100644
+--- a/components/sandbox/mcpGuard.js
++++ b/components/sandbox/mcpGuard.js
+@@ -1,3 +1,4 @@
++import { NonRetriableError } from "../NonRetriableError.js";
+ import { SandboxValidationError } from "./types.js";
+ 
+ //#region src/components/sandbox/mcpGuard.ts
+@@ -8,7 +9,7 @@ import { SandboxValidationError } from "./types.js";
+ * https only, no private or internal addresses, and no credentials in the
+ * URL. `http:` is allowed for localhost only, for tests and the Dev Server.
+ *
+-* Redirects are refused where the requests are made (`redirect: "error"`).
++* Redirects are refused: requests use `redirect: "manual"` and a redirect that comes back is refused.
+ *
+ * The check reads the URL, not DNS: a public name that resolves to a private
+ * address is not caught here.
+@@ -130,6 +131,15 @@ const assertMcpUrl = (value, what, options = {}) => {
+ 	return url;
+ };
+ 
++const isRedirect = (response) => response.type === "opaqueredirect" || response.redirected || response.status >= 300 && response.status < 400;
++const refuseRedirect = async (response, url) => {
++	if (isRedirect(response)) {
++		await response.body?.cancel().catch(() => {});
++		throw new NonRetriableError(`tool.mcp() refuses redirects: ${new URL(url).origin} answered with one`);
++	}
++	return response;
++};
++
+ //#endregion
+-export { assertMcpUrl, isLoopbackUrl };
++export { assertMcpUrl, isLoopbackUrl, isRedirect, refuseRedirect };
+ //# sourceMappingURL=mcpGuard.js.map
+\ No newline at end of file
+diff --git a/components/sandbox/mcpOAuth.cjs b/components/sandbox/mcpOAuth.cjs
+index e6463d6ecfe0b3ec37adcbf8c70908a82553ee82..cbcd608297472b5a4c06c42b0dbdc8ed5b64001f 100644
+--- a/components/sandbox/mcpOAuth.cjs
++++ b/components/sandbox/mcpOAuth.cjs
+@@ -350,10 +350,13 @@ var McpOAuth = class {
+ 		return parse(await store.get(key)) ?? client;
+ 	}
+ 	async #request(url, init = {}) {
++		return require_mcpGuard.refuseRedirect(await this.#send(url, init), url);
++	}
++	async #send(url, init) {
+ 		try {
+ 			return await this.#fetch(url, {
+-				redirect: "error",
+ 				...init,
++				redirect: "manual",
+ 				signal: AbortSignal.timeout(requestTimeoutMs)
+ 			});
+ 		} catch {
+@@ -370,7 +373,6 @@ var McpOAuth = class {
+ 		if (clientSecret !== void 0) body.set("client_secret", clientSecret);
+ 		return readTokenResponse(await this.#request(url, {
+ 			method: "POST",
+-			redirect: "error",
+ 			headers,
+ 			body
+ 		}), [
+@@ -418,8 +420,8 @@ var McpOAuth = class {
+ 		return value;
+ 	}
+ 	async #json(url) {
+-		const response = await this.#request(secureUrl(this.#url, url, "metadata URL").href, { headers: { accept: "application/json" } });
+-		if (!response.ok) {
++		const response = await this.#send(secureUrl(this.#url, url, "metadata URL").href, { headers: { accept: "application/json" } });
++		if (!response.ok || require_mcpGuard.isRedirect(response)) {
+ 			await response.body?.cancel().catch(() => {});
+ 			return;
+ 		}
+@@ -431,7 +433,6 @@ var McpOAuth = class {
+ 		const candidates = [];
+ 		const probe = await this.#request(this.#url, {
+ 			method: "POST",
+-			redirect: "error",
+ 			headers: {
+ 				"content-type": "application/json",
+ 				accept: "application/json, text/event-stream"
+diff --git a/components/sandbox/mcpOAuth.js b/components/sandbox/mcpOAuth.js
+index 0ad842d8ceba7eff6fb341ae555677f603fa00fa..f3c837aa47b58582f303ab21bdb8e5c338275228 100644
+--- a/components/sandbox/mcpOAuth.js
++++ b/components/sandbox/mcpOAuth.js
+@@ -1,7 +1,7 @@
+ import { NonRetriableError } from "../NonRetriableError.js";
+ import { redact } from "./secret.js";
+ import { mcpProtocolVersion } from "./mcpClient.js";
+-import { assertMcpUrl, isLoopbackUrl } from "./mcpGuard.js";
++import { assertMcpUrl, isLoopbackUrl, isRedirect, refuseRedirect } from "./mcpGuard.js";
+ import hashjs from "hash.js";
+ 
+ //#region src/components/sandbox/mcpOAuth.ts
+@@ -348,10 +348,13 @@ var McpOAuth = class {
+ 		return parse(await store.get(key)) ?? client;
+ 	}
+ 	async #request(url, init = {}) {
++		return refuseRedirect(await this.#send(url, init), url);
++	}
++	async #send(url, init) {
+ 		try {
+ 			return await this.#fetch(url, {
+-				redirect: "error",
+ 				...init,
++				redirect: "manual",
+ 				signal: AbortSignal.timeout(requestTimeoutMs)
+ 			});
+ 		} catch {
+@@ -368,7 +371,6 @@ var McpOAuth = class {
+ 		if (clientSecret !== void 0) body.set("client_secret", clientSecret);
+ 		return readTokenResponse(await this.#request(url, {
+ 			method: "POST",
+-			redirect: "error",
+ 			headers,
+ 			body
+ 		}), [
+@@ -416,8 +418,8 @@ var McpOAuth = class {
+ 		return value;
+ 	}
+ 	async #json(url) {
+-		const response = await this.#request(secureUrl(this.#url, url, "metadata URL").href, { headers: { accept: "application/json" } });
+-		if (!response.ok) {
++		const response = await this.#send(secureUrl(this.#url, url, "metadata URL").href, { headers: { accept: "application/json" } });
++		if (!response.ok || isRedirect(response)) {
+ 			await response.body?.cancel().catch(() => {});
+ 			return;
+ 		}
+@@ -429,7 +431,6 @@ var McpOAuth = class {
+ 		const candidates = [];
+ 		const probe = await this.#request(this.#url, {
+ 			method: "POST",
+-			redirect: "error",
+ 			headers: {
+ 				"content-type": "application/json",
+ 				accept: "application/json, text/event-stream"
+diff --git a/experimental/agents/threads/threadState.cjs b/experimental/agents/threads/threadState.cjs
+index 7150ab8a10dff3b0b87a183fdfaf20d7cb4c4cba..2e203d807fbbf998041cb0899647fc52a2adccea 100644
+--- a/experimental/agents/threads/threadState.cjs
++++ b/experimental/agents/threads/threadState.cjs
+@@ -13,7 +13,11 @@ const lastRunKey = (agent) => {
+ /**
+ * Names this process, so a run that continues in another one is noticed.
+ */
+-const bootId = globalThis.crypto.randomUUID();
++let bootId;
++const hostId = () => {
++	bootId ??= globalThis.crypto.randomUUID();
++	return bootId;
++};
+ const emptyRecord = () => {
+ 	return {
+ 		status: "idle",
+@@ -60,12 +64,13 @@ const threadRecorder = (store, agent, runId, single = false) => {
+ 		const apply = (found) => {
+ 			const current = found ?? emptyRecord();
+ 			const mine = current.runId === runId;
+-			const moved = mine && current.host !== void 0 && current.host !== bootId;
++			const host = hostId();
++			const moved = mine && current.host !== void 0 && current.host !== host;
+ 			return withTransition(current, {
+ 				...current,
+ 				...change(current),
+ 				runId,
+-				host: bootId,
++				host,
+ 				restarts: (mine ? current.restarts ?? 0 : 0) + (moved ? 1 : 0)
+ 			});
+ 		};
+diff --git a/experimental/agents/threads/threadState.js b/experimental/agents/threads/threadState.js
+index cba9d1100ec8761d08bedd1383a1b46f3105c7c4..cf1cf2e08b1d811daa551afc90cdfe2bd6f0a4c9 100644
+--- a/experimental/agents/threads/threadState.js
++++ b/experimental/agents/threads/threadState.js
+@@ -13,7 +13,11 @@ const lastRunKey = (agent) => {
+ /**
+ * Names this process, so a run that continues in another one is noticed.
+ */
+-const bootId = globalThis.crypto.randomUUID();
++let bootId;
++const hostId = () => {
++	bootId ??= globalThis.crypto.randomUUID();
++	return bootId;
++};
+ const emptyRecord = () => {
+ 	return {
+ 		status: "idle",
+@@ -60,12 +64,13 @@ const threadRecorder = (store, agent, runId, single = false) => {
+ 		const apply = (found) => {
+ 			const current = found ?? emptyRecord();
+ 			const mine = current.runId === runId;
+-			const moved = mine && current.host !== void 0 && current.host !== bootId;
++			const host = hostId();
++			const moved = mine && current.host !== void 0 && current.host !== host;
+ 			return withTransition(current, {
+ 				...current,
+ 				...change(current),
+ 				runId,
+-				host: bootId,
++				host,
+ 				restarts: (mine ? current.restarts ?? 0 : 0) + (moved ? 1 : 0)
+ 			});
+ 		};

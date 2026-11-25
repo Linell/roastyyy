@@ -2,13 +2,16 @@ import {
   approvalGranted,
   approvalRejected,
   breadVerdict,
+  defaultTimezone,
   toastRequested,
   toastStarted,
 } from "@toastyyy/contracts";
 import { env } from "cloudflare:workers";
 import { NonRetriableError } from "inngest";
+import { toastOracle } from "../agents/toast-oracle.ts";
 import { inngest, toastChannel, type ToastStage } from "../client.ts";
 import { frameUploads } from "../frames.ts";
+import { recordProgress } from "../runs.ts";
 import { alexaSetDevice, takePhoto } from "../hands.ts";
 
 const sameRequest = "async.data.request_id == event.data.request_id";
@@ -23,21 +26,21 @@ export const makeToast = inngest.createFunction(
   {
     id: "make-toast",
     triggers: [toastRequested],
-    debounce: { period: "30s", timeout: "2m" },
+    debounce: { period: "5s", timeout: "2m" },
     throttle: { limit: 1, period: env.TOAST_PERIOD },
     cancelOn: [{ event: approvalRejected, if: sameRequest }],
     onFailure: async ({ event, error, step }) => {
-      await step.realtime.publish("publish-denied", toastChannel.progress, {
-        request_id: event.data.event.data.request_id,
-        stage: "denied",
-        message: error.message,
-      });
+      const denied = { request_id: event.data.event.data.request_id, stage: "denied" as const, message: error.message };
+      await step.run("record-denied", () => recordProgress(denied));
+      await step.realtime.publish("publish-denied", toastChannel.progress, denied);
     },
   },
   async ({ event, step }) => {
-    const { request_id } = event.data;
-    const publishStage = (stage: ToastStage) =>
-      step.realtime.publish(`publish-${stage}`, toastChannel.progress, { request_id, stage });
+    const { request_id, timezone = defaultTimezone } = event.data;
+    const publishStage = async (stage: ToastStage) => {
+      await step.run(`record-${stage}`, () => recordProgress({ request_id, stage }));
+      await step.realtime.publish(`publish-${stage}`, toastChannel.progress, { request_id, stage });
+    };
 
     await publishStage("waiting");
     const approval = await step.waitForEvent("approval-y1-human", {
@@ -47,6 +50,10 @@ export const makeToast = inngest.createFunction(
     });
     if (!approval) throw new NonRetriableError("Approval expired, toast denied");
     await publishStage("approved");
+
+    await publishStage("deliberating");
+    const ruling = await toastOracle.start({ request_id, timezone }).result();
+    if (!ruling.toast) throw new NonRetriableError(ruling.reason);
 
     await publishStage("inspecting");
     const frames = await step.run("sign-frame-uploads", () => frameUploads(request_id));
