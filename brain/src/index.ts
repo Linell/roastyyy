@@ -1,4 +1,4 @@
-import { approvalGranted, approvalRejected, brewRequestSchema } from "@roastyyy/contracts";
+import { approvalGranted, approvalRejected, brewRequestSchema, defaultTimezone } from "@roastyyy/contracts";
 import { env } from "cloudflare:workers";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -6,7 +6,6 @@ import { mcpCallback } from "inngest/experimental";
 import { serve } from "inngest/hono";
 import { getSubscriptionToken } from "inngest/realtime";
 import { googleClientSecret } from "./agents/coffee-break.ts";
-import { identify, requireOwner, timezoneOf } from "./auth.ts";
 import { agents, inngest, brewChannel } from "./client.ts";
 import { isFrameKey, uploadAllowed } from "./frames.ts";
 import { gatherEvidence } from "./functions/gather-evidence.ts";
@@ -33,18 +32,12 @@ function frameKeyParam(c: Context) {
   return key;
 }
 
-app.get("/viewer", async (c) => {
-  const viewer = await identify(c).catch(() => "signed-out");
-  return c.json({ owner: viewer === "owner", vapid_public_key: env.VAPID_PUBLIC_KEY });
+app.get("/viewer", (c) => {
+  return c.json({ vapid_public_key: env.VAPID_PUBLIC_KEY });
 });
 
-app.get("/login", requireOwner, (c) => c.redirect("/"));
-
 app.get("/realtime/token", async (c) => {
-  const owner = (await identify(c).catch(() => "signed-out")) === "owner";
-  const topics: ("progress" | "outcome" | "frame" | "calendar")[] = owner
-    ? ["progress", "outcome", "frame", "calendar"]
-    : ["progress", "outcome", "frame"];
+  const topics: ("progress" | "outcome" | "frame" | "calendar")[] = ["progress", "outcome", "frame", "calendar"];
   const { key, apiBaseUrl } = await getSubscriptionToken(inngest, { channel: brewChannel, topics });
   return c.json({ key, apiBaseUrl, channel: brewChannel.name, topics });
 });
@@ -80,19 +73,19 @@ app.get("/frames/:request_id/:file", async (c) => {
   });
 });
 
-app.post("/brew", requireOwner, async (c) => {
-  const request_id = await wantCoffee(rightNow, await timezoneOf(c));
+app.post("/brew", async (c) => {
+  const request_id = await wantCoffee(rightNow, defaultTimezone);
   if (!request_id) return c.text(tooSoon(), 429);
   return c.json({ request_id });
 });
 
-app.post("/brew/:request_id/approve", requireOwner, async (c) => {
+app.post("/brew/:request_id/approve", async (c) => {
   const request_id = requestIdParam(c);
   await inngest.send(approvalGranted.create({ request_id }));
   return c.json({ request_id });
 });
 
-app.post("/brew/:request_id/reject", requireOwner, async (c) => {
+app.post("/brew/:request_id/reject", async (c) => {
   const request_id = requestIdParam(c);
   await inngest.send(approvalRejected.create({ request_id }));
   const cancelled = { request_id, outcome: "cancelled" as const, message: "Not today. Brew cancelled." };
@@ -103,14 +96,14 @@ app.post("/brew/:request_id/reject", requireOwner, async (c) => {
   return c.json({ request_id });
 });
 
-app.post("/push/subscribe", requireOwner, async (c) => {
+app.post("/push/subscribe", async (c) => {
   const parsed = pushSubscriptionSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.text("Not a push subscription", 400);
   await savePushSubscription(parsed.data);
   return c.body(null, 204);
 });
 
-app.delete("/push/subscribe", requireOwner, async (c) => {
+app.delete("/push/subscribe", async (c) => {
   const parsed = pushSubscriptionSchema.pick({ endpoint: true }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.text("Not a push subscription", 400);
   await deletePushSubscription(parsed.data.endpoint);
@@ -123,7 +116,7 @@ const finishCalendarSignIn = mcpCallback({
   send: (event) => inngest.send(event),
 });
 
-app.get("/mcp/callback", requireOwner, async (c) => {
+app.get("/mcp/callback", async (c) => {
   const res = await finishCalendarSignIn(c.req.raw);
   const location = res.headers.get("location");
   if (location && new URL(location).hostname === "accounts.google.com") {

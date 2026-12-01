@@ -82,7 +82,7 @@
   #past .chips .failed { background: var(--ink); color: var(--white); }
   #past .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   #past .thumbs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border: 2px solid var(--ink); border-radius: 4px; }
-  #signin, #connect-calendar, #install-hint { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
+  #connect-calendar, #install-hint { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
 
   .bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
   .mug-float { position: absolute; top: 0; left: var(--x); width: var(--size); animation: drift var(--dur) linear var(--delay) infinite; }
@@ -187,7 +187,6 @@
     </div>
     <p id="install-hint" class="label" hidden>For notifications on iPhone, tap Share → Add to Home Screen, then open Roastyyy from there.</p>
     <a id="connect-calendar" class="label" hidden>⏰ Connect the Coffee Break's calendar</a>
-    <a id="signin" class="label" href="/login" hidden>Owner? Sign in</a>
   </main>
   <section id="past" class="card" hidden>
     <h2>☕ Past Pots</h2>
@@ -221,14 +220,12 @@
       reject: document.getElementById("reject"),
       notify: document.getElementById("notify"),
       installHint: document.getElementById("install-hint"),
-      signin: document.getElementById("signin"),
       connectCalendar: document.getElementById("connect-calendar"),
       message: document.getElementById("message"),
       steps: Object.fromEntries([...document.querySelectorAll("#steps li")].map((li) => [li.dataset.step, li])),
       frames: document.getElementById("frames"),
       past: document.getElementById("past"),
     };
-    let owner = false;
     let current = { request_id: null, steps: {}, outcome: null };
 
     document.getElementById("mugs").innerHTML = Array.from({ length: 22 }, (_, i) =>
@@ -257,9 +254,8 @@
         li.querySelector(".detail").textContent = message;
       }
       const idle = current.request_id === null || current.outcome !== null;
-      ui.request.hidden = !owner || !idle;
-      ui.approve.hidden = ui.reject.hidden = !owner || idle || current.steps.y1?.status !== "running";
-      ui.signin.hidden = owner;
+      ui.request.hidden = !idle;
+      ui.approve.hidden = ui.reject.hidden = idle || current.steps.y1?.status !== "running";
       Object.assign(document.body.dataset, { bg: backdrop(), y2: current.steps.y2?.status ?? "", y3: current.steps.y3?.status ?? "" });
     }
 
@@ -411,8 +407,7 @@
 
     navigator.serviceWorker?.register("/sw.js");
     const viewer = await (await fetch("/viewer")).json();
-    owner = viewer.owner;
-    if (owner && viewer.vapid_public_key) {
+    if (viewer.vapid_public_key) {
       offerNotifications(viewer.vapid_public_key).catch((err) => say(`Notifications failed: ${err.message}`, true));
     }
     render();

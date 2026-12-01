@@ -10,9 +10,7 @@
   "routes": [{ "pattern": "coffee.example.com", "custom_domain": true }],
   "dev": { "host": "localhost:8787" },
   "vars": {
-    "VOODOO_URL": "https://auth.example.com",
     "BRAIN_URL": "https://coffee.example.com",
-    "OWNER_ID": "",
     "BREW_PERIOD": "8h",
     "GOOGLE_CLIENT_ID": "",
     "VAPID_PUBLIC_KEY": "",

@@ -2,13 +2,13 @@
 
 A coffee pot that needs three approvals before it brews: a silly demo of [Inngest](https://www.inngest.com) workflows, split between a Cloudflare Worker (brain) and a Python worker on the machine next to the coffee pot (hands). MIT licensed.
 
-One brew run across both apps. Anyone can watch it, and only the owner can approve it. The owner taps **Request Coffee**, or `coffee-o-clock` asks at 7:00 every morning:
+One brew run across both apps. Anyone can watch it and approve it. Someone taps **Request Coffee**, or `coffee-o-clock` asks at 7:00 every morning:
 
 `brew.requested` → y1 human approval → in parallel: y2 🧑‍🍳 the Barista (agent, asks the `coffee-break` agent) and y3 🕵️ the Drip Detective (`drip-detective` agent) (take-photo in hands, 5 frames, batched verdict) → plug on (hands) → `brew.started` → sleep 30s → plug off (hands)
 
 ```
 contracts/  Zod events via eventType(); gen.ts → contracts.schema.json → Pydantic
-brain/      Hono on Workers: brew-coffee, coffee-o-clock, live view (Inngest Realtime), Web Push, owner routes, PWA in public/
+brain/      Hono on Workers: brew-coffee, coffee-o-clock, live view (Inngest Realtime), Web Push, PWA in public/
 hands/      uv project, Connect worker (app id roastyyy-hands): alexa-set-device, take-photo
 ```
 
@@ -17,19 +17,18 @@ hands/      uv project, Connect worker (app id roastyyy-hands): alexa-set-device
 | Route | Who | Does |
 |---|---|---|
 | `GET /` | anyone | PWA shell (`public/`), live progress for the current run |
-| `GET /viewer` | anyone | `{ owner, vapid_public_key }`, which tells the page whether to show buttons |
+| `GET /viewer` | anyone | `{ vapid_public_key }` |
 | `GET /realtime/token` | anyone | subscribe-only Realtime token for the `brew` channel |
 | `GET /frames/:request_id/:n.jpg` | anyone | one webcam frame from R2 |
 | `PUT /frames/:request_id/:n.jpg` | signed URL | hands uploads a frame; brain stores it in R2 and publishes it to the `frame` topic |
-| `GET /login` | owner | sends signed-out visitors to voodoo, then back to `/` |
-| `GET /mcp/callback` | owner | finishes the Google Calendar sign-in for `coffee-break`, then back to `/` |
-| `POST /brew` | owner | `wantCoffee()` records the request and sends `brew.requested` |
-| `POST /brew/:request_id/approve` | owner | sends `approval.granted` |
-| `POST /brew/:request_id/reject` | owner | sends `approval.rejected`, which cancels the run |
-| `POST /push/subscribe` | owner | stores a `PushSubscription` (`subscription.toJSON()`) in D1 |
-| `DELETE /push/subscribe` | owner | `{ endpoint }` removes that subscription |
+| `GET /mcp/callback` | anyone | finishes the Google Calendar sign-in for `coffee-break`, then back to `/` |
+| `POST /brew` | anyone | `wantCoffee()` records the request and sends `brew.requested` |
+| `POST /brew/:request_id/approve` | anyone | sends `approval.granted` |
+| `POST /brew/:request_id/reject` | anyone | sends `approval.rejected`, which cancels the run |
+| `POST /push/subscribe` | anyone | stores a `PushSubscription` (`subscription.toJSON()`) in D1 |
+| `DELETE /push/subscribe` | anyone | `{ endpoint }` removes that subscription |
 
-The browser never holds an Inngest key. Owner routes send events from the Worker.
+The browser never holds an Inngest key. Routes send events from the Worker.
 
 `brew-coffee` is debounced 5s (2m timeout). `POST /brew` and `coffee-o-clock` share `wantCoffee()` in `brain/src/want-coffee.ts`. The route runs it directly; the function runs each piece as a step. `POST /brew` returns 429 while a brew from the last `BREW_PERIOD` (`8h` in prod, `1m` in `.dev.vars`) is requested, running or brewed. After y1, it runs the y2 and y3 branches with `Promise.all`. Each branch returns its failure reason instead of throwing, so the Drip Detective finishes even when the Barista says no. Once both settle, any failure denies the brew, and the denial lists every reason (no free time *and* no pot gets both roasts).
 
@@ -50,20 +49,14 @@ curl -X POST localhost:8288/e/test -H 'content-type: application/json' \
 
 `public/` is an installable PWA: `manifest.webmanifest` (standalone, PNG icons 192/512), `apple-touch-icon.png` (180, iOS ignores SVG icons) and `sw.js`, which every page registers. The PNGs are rendered from `icon.svg`.
 
-- **iPhone (iOS 16.4+):** open the site in Safari, tap Share → Add to Home Screen, then open Roastyyy from the home screen and sign in there (the installed app has its own cookies). Web Push only works in the installed app; in a Safari tab the owner sees a hint instead of the button.
+- **iPhone (iOS 16.4+):** open the site in Safari, tap Share → Add to Home Screen, then open Roastyyy from the home screen. Web Push only works in the installed app; in a Safari tab the page shows a hint instead of the button.
 - **Android:** Chrome offers Install, or use the menu's Add to Home screen. Notifications also work in a plain tab.
 
-The owner taps **Enable Notifications** (the browser asks for permission on that tap), and the page posts the subscription to `POST /push/subscribe`. The button then reads **Turn Off Notifications**. On each load the page re-posts its subscription.
+Tap **Enable Notifications** (the browser asks for permission on that tap), and the page posts the subscription to `POST /push/subscribe`. The button then reads **Turn Off Notifications**. On each load the page re-posts its subscription.
 
-`brew-coffee` sends three notifications, each in its own step: `push-awaiting-approval` when y1 starts, `push-brewed` at the end, and `push-denied` (with the reason) in `onFailure`. Tapping one opens or focuses the app at `/`, which restores the current run so the owner can approve. A cancelled run sends nothing, because the owner cancelled it. `notifyOwner()` in `brain/src/push.ts` never throws: it returns `{ sent, gone, failed }` as the step output and logs failures, so a broken push can't retry or stall a run. A 404 or 410 from the push service deletes that subscription.
+`brew-coffee` sends three notifications, each in its own step: `push-awaiting-approval` when y1 starts, `push-brewed` at the end, and `push-denied` (with the reason) in `onFailure`. Tapping one opens or focuses the app at `/`, which restores the current run so you can approve. A cancelled run sends nothing, because someone cancelled it. `notifyOwner()` in `brain/src/push.ts` never throws: it returns `{ sent, gone, failed }` as the step output and logs failures, so a broken push can't retry or stall a run. A 404 or 410 from the push service deletes that subscription.
 
 Pushes are built with [`@block65/webcrypto-web-push`](https://github.com/block65/webcrypto-web-push): WebCrypto only, so it runs on Workers, and it encrypts with `aes128gcm` (RFC 8291) and signs with the `vapid` scheme (RFC 8292), which Apple requires. VAPID: `VAPID_PUBLIC_KEY` (var), `VAPID_PRIVATE_KEY` (secret), `VAPID_SUBJECT` (var, `https://coffee.example.com`; Apple rejects `localhost` subjects, so dev uses it too). Subscriptions live in D1 table `push_subscriptions` (migration `0005`).
-
-### Auth
-
-Voodoo is the author's own auth server. All of it lives in `brain/src/auth.ts`. `requireOwner` forwards the `voodoo_session` cookie to `${VOODOO_URL}/me` (5s timeout, 503 when voodoo is down, positive results cached 60s), then requires `id == OWNER_ID`. It returns 401 when signed out and 403 for anyone else. To use a different auth provider in a fork, rewrite `identify()` in that file. Nothing else imports voodoo.
-
-`OWNER_BYPASS=1` in `.dev.vars` skips the check locally. Remove it to test the non-owner view: you'll see progress but no buttons.
 
 ## Setup
 
@@ -170,11 +163,10 @@ Commit `hands/roastyyy_hands/contracts.py` along with the schema change. `pnpm t
 
 ### Spec divergences
 
-- **Signed tokens dropped.** Approve and reject are owner-only routes, so links don't carry a signed token. `request_id` isn't a secret. A stale approval only matters while a run is waiting for that same `request_id`.
+- **Signed tokens dropped.** Approve and reject carry no auth, so links don't carry a signed token. `request_id` isn't a secret. A stale approval only matters while a run is waiting for that same `request_id`.
 - **`request_id` is a UUID in the event data**, made by `wantCoffee()`. The spec uses the event ID.
-- **Singleton dropped.** `brew-coffee` has only debounce and throttle, and no keys. Requests made mid-brew queue behind the throttle instead of being dropped. Throttle is global, not per user, because there's one owner.
+- **Singleton dropped.** `brew-coffee` has only debounce and throttle, and no keys. Requests made mid-brew queue behind the throttle instead of being dropped. Throttle is global, not per user.
 - **Storage interface dropped.** Push subscriptions go straight to D1 (`push_subscriptions`), with no storage abstraction.
-- **Voodoo auth** isn't in the spec. It's isolated in `brain/src/auth.ts`.
 - **Realtime.** TS SDK v4 has Realtime built in (`inngest/realtime`). It uses only `fetch` and `WebSocket`, so it runs on Workers. Verified with the Dev Server: `step.realtime.publish` from `brew-coffee` and `inngest.realtime.publish` from routes. The page imports `subscribe` from `esm.sh/inngest@4.27.0/realtime`, so the live view depends on esm.sh. Brain runs the labs build (below), whose `inngest/realtime` JS is identical to 4.27.0's, so the page's version is left alone.
 - **Some progress comes from routes, not `brew-coffee`.** `POST /brew` writes the run with `request` passed and the rest `pending`, and publishes it so the page responds during the 5s debounce. `POST /brew/:id/reject` records and publishes `cancelled` (the running step fails, the rest are skipped), because a cancelled run can't publish.
 - **Frame uploads go through brain, not presigned R2 URLs.** Local `wrangler dev` has no S3 API, so brain signs its own `PUT /frames/...` URLs and writes through the R2 binding. Hands never holds bucket keys, and no S3 credentials exist anywhere.
@@ -189,22 +181,21 @@ Commit `hands/roastyyy_hands/contracts.py` along with the schema change. `pnpm t
 - **Google sign-in not completed yet.** Brain uses the author's `dash` OAuth client. Credentials and the redirect URI are set up, but nobody has clicked "Connect calendar" and finished the flow, so no real `list_events` call has run.
 - **y2 tested only with scripted models.** The Barista → Coffee Break delegation, `brew: true` (continues to y3) and `brew: false` (roast on the page) ran against a fake Anthropic server. No real Google sign-in, real free/busy answer, or the Barista's 2m no-answer fallback has run.
 - **One `inngest` copy, on purpose.** `contracts` pins the same labs version as brain. Two copies break `instanceof EventType`, and `brew-coffee` fails at `approval-y1-human` with `EventValidationError: Invalid trigger`.
-- **Owner time zone comes from voodoo's `/me`.** `POST /brew` puts it on `brew.requested` as `timezone`, because agents run without the owner's cookie. `OWNER_BYPASS` and a missing value fall back to `America/Los_Angeles`. Only the Barista uses it; the Coffee Break still reasons in UTC.
+- **Time zone is fixed.** `POST /brew` puts `America/Los_Angeles` on `brew.requested` as `timezone`. Only the Barista uses it; the Coffee Break still reasons in UTC.
 - **Agent thread functions stay RUNNING** in the Dev Server after an agent finishes. That looks like normal SDK behaviour.
 - **Per-step page not checked in a browser.** The side-by-side y2/y3 rows, spinners, detail lines and Past Pots chips were verified only through `/runs/active`, `/runs` and the Dev Server trace, not rendered.
 - **Parallel `step.run`s show twice in the Dev Server trace.** In the y2/y3 fan-out, each `record-*`, `publish-*`, `sign-frame-uploads` and the Barista's `msg:…:send` appears as two completed spans with the same step ID, queued at the same moment. Every write is an idempotent upsert, publishes set state, and the agent message is deduplicated by its event ID (one `agent/message` stored), so nothing visible doubles. Not yet known whether the step bodies really ran twice or the Dev Server double-reports.
 - **The `0003`, `0004` and `0005` migrations aren't applied remotely yet.** Run `wrangler d1 migrations apply toastyyy-mcp-tokens --remote` before deploying this brain.
 - **Runs from before the `0003` migration have no step rows**, so Past Pots shows them without chips. The migration renames `stage` to `status` and maps `done` to `brewed`.
 - **Calendar sign-in expires hourly.** Google issues refresh tokens only with `access_type=offline`. `tool.mcp()` can't add that parameter, and Google doesn't offer `offline_access`, so tokens can't refresh. Expect "Connect calendar" again after about an hour.
-- **Calendar connect link is owner-only, twice over.** Only the owner's `/realtime/token` includes the `calendar` topic, and `/mcp/callback` is behind `requireOwner`. Google redirects back cross-site, so the voodoo cookie must be `SameSite=Lax` or `None`. With `Strict`, the callback bounces to login.
 - **MCP tokens live in D1 (`DB`, table `mcp_oauth`), AES-GCM encrypted** with `MCP_TOKEN_KEY`, a random IV per write, and the row key as AAD. `compareAndSet` decrypts and compares, then runs `UPDATE … WHERE value = <old ciphertext>`, so a concurrent write of the same value counts as a conflict. Rotating `MCP_TOKEN_KEY` makes stored rows unreadable: clear the table and sign in again. Expired pending sign-ins are never deleted.
 - **Calendar time zones.** `list_events` takes local times without an offset. The Coffee Break gets "now" in UTC and asks for a wide window, so free/busy near midnight may be off.
 - **Calendar setup is manual.** Join the Google Workspace Developer Preview, enable `calendar-json.googleapis.com` and `calendarmcp.googleapis.com`, add the `calendar.events.readonly` scope to the consent screen (yourself as a test user), and create a Web OAuth client with "Use this client for an AI-powered agent" checked and redirect URIs `http://localhost:8787/mcp/callback` and `<BRAIN_URL>/mcp/callback`. Locally: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `MCP_TOKEN_KEY=$(openssl rand -base64 32)` in `.dev.vars`, then `npx wrangler d1 migrations apply toastyyy-mcp-tokens --local`.
 - **Second `wrangler dev` syncs as 8787.** `dev.host` in `wrangler.jsonc` makes any `wrangler dev` advertise `localhost:8787`. Pass `--var INNGEST_SERVE_ORIGIN:http://localhost:<port>` when running a second one.
 - **Frames are re-read from R2 on each replay of `drip-detective`.** They're read outside a step, so no frame bytes are saved as step output.
-- **Deploy config is incomplete.** `OWNER_ID` is empty in `wrangler.jsonc`, so nobody is the owner in prod until it's set. `VOODOO_URL` is a guess (`https://auth.example.com`). Not deployed.
+- **No auth.** Anyone with the URL can request coffee, approve or reject a run, subscribe to pushes, and start the calendar sign-in. The voodoo auth server is permanently down, so it was removed.
 - **Storage keeps the Toastyyy names.** The worker is `roastyyy-brain` on `coffee.example.com`, but the R2 bucket (`roastyyy-frames`) and D1 database (`toastyyy-mcp-tokens`) predate the coffee rename.
-- **Forks must change the domain.** `wrangler.jsonc` hard-codes the author's custom domain (`routes`, `BRAIN_URL`) and auth server (`VOODOO_URL`).
+- **Forks must change the domain.** `wrangler.jsonc` hard-codes the author's custom domain (`routes`, `BRAIN_URL`).
 - **Late joiners lose frames and the calendar link.** `/runs/active` restores the steps and approve buttons, but frames and the calendar `connect_url` published before load aren't replayed.
 - **Debounced and throttle-queued requests leave `requested` rows.** Every `POST /brew` writes a `brew_runs` row (plus five step rows), and the debounced-away ones stay at `requested` forever. `/runs` and `/runs/active` skip `requested`, so a reload during the 5s debounce shows nothing until the run reaches y1.
 - **No reconnect.** The subscribe token expires after 60s. That's fine for connecting, but if the WebSocket drops, the page needs a reload.
@@ -215,7 +206,6 @@ Commit `hands/roastyyy_hands/contracts.py` along with the schema change. `pnpm t
 - **Roast path untested end to end.** `drip-detective` returned `pot: false` from a stand-in model and `pot.verdict` went out, but `brew-coffee`'s roast hasn't run against it.
 - **Filmstrip not checked in a browser.** The upload, R2, realtime publish, and 8 `photo.captured` events were verified end to end against the Dev Server; the page rendering wasn't.
 - **Event names are duplicated in Python.** `contracts.py` carries data models only, so `main.py` spells out `roastyyy/device.set`, `roastyyy/photo.requested`, and `roastyyy/photo.captured` by hand. A renamed event in `contracts/index.ts` won't fail anything in hands.
-- **Auth cache never evicts.** `requireOwner` caches session lookups in a per-isolate `Map` and never deletes expired entries. Fine for one owner; not for real traffic.
 - **Web Push untested on a real device.** Payload encryption was checked by decrypting a push locally (RFC 8291), and 404/410 cleanup against a stubbed push service. No real APNs, FCM or Mozilla delivery, iOS install, or `notificationclick` has run.
 - **The cron brews every day.** `coffee-o-clock` asks at 7:00 even when nobody's home. Unanswered, it expires after 10 minutes and sends a denied notification.
 - **Approve right after the push can miss.** `push-awaiting-approval` runs before `approval-y1-human` starts waiting. An approval in that gap is lost, same as the page's approve button during `publish-y1-running`.
