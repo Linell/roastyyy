@@ -4,7 +4,7 @@ A coffee pot that needs three approvals before it brews: a silly demo of [Innges
 
 One brew run across both apps. Anyone can watch it, and only the owner can approve it. The owner taps **Request Coffee**, or `coffee-o-clock` asks at 7:00 every morning:
 
-`brew.requested` → y1 human approval → in parallel: y2 🧑‍🍳 the Barista (agent, asks the `coffee-break` agent) and y3 🕵️ the Drip Detective (`drip-detective` agent) (take-photo in hands, 8 frames, batched verdict) → plug on (hands) → `brew.started` → sleep 30s → plug off (hands)
+`brew.requested` → y1 human approval → in parallel: y2 🧑‍🍳 the Barista (agent, asks the `coffee-break` agent) and y3 🕵️ the Drip Detective (`drip-detective` agent) (take-photo in hands, 5 frames, batched verdict) → plug on (hands) → `brew.started` → sleep 30s → plug off (hands)
 
 ```
 contracts/  Zod events via eventType(); gen.ts → contracts.schema.json → Pydantic
@@ -95,7 +95,7 @@ npx inngest-cli@latest dev --no-discovery -u http://localhost:8787/api/inngest
 ```
 
 1. Open http://localhost:8787 and click **Request Coffee**. The page shows "Requested", then "Approval 1 · Human approval" spinning once the 5s debounce ends.
-2. Click **Yes I Want Coffee**. y2 and y3 spin side by side: the Barista consults the Coffee Break while the webcam takes 8 frames for the Drip Detective, and the page shows them. Then the coffee pot (the office lights, for now) turns on, then off after 30 seconds.
+2. Click **Yes I Want Coffee**. y2 and y3 spin side by side: the Barista consults the Coffee Break while the webcam takes 5 frames for the Drip Detective, and the page shows them. Then the coffee pot (the office lights, for now) turns on, then off after 30 seconds.
 3. The `brew-coffee` trace in http://localhost:8288 shows `approval-y1-human`, the `barista` start and result, `sign-frame-uploads`, `approval-y3-drip-detective`, `take-photo`, `plug-on`, `brew-started`, `brewing`, `plug-off`, plus a `record-<step>-<status>` and `publish-<step>-<status>` pair per step change, `push-awaiting-approval` after y1 starts, and `record-brewed`/`publish-brewed`/`push-brewed` at the end (`record-denied`, `publish-denied` and `push-denied` in `onFailure`). The y2 and y3 spans overlap.
 
 **Not Today, Roastyyy** cancels the run. If nobody answers for 10 minutes, the run fails, and the page shows "Approval expired, coffee denied".
@@ -133,11 +133,11 @@ If a run fails with `could not find function with ID: roastyyy-hands-alexa-set-d
    ```sh
    cd hands
    uv run python -m roastyyy_hands.camera list
-   uv run python -m roastyyy_hands.camera snap          # 8 frames into ./snaps/ to check framing
+   uv run python -m roastyyy_hands.camera snap          # 5 frames into ./snaps/ to check framing
    ```
 2. The first `snap` triggers macOS's camera prompt. Permission goes to the app that launched the process (Terminal, iTerm, …). Under launchd it has to be granted again.
 
-One capture records 1280×720 at 30fps, drops the first second while auto-exposure settles, and keeps 8 frames at 4fps (about 80 KB each). It takes about 3s. Concurrency is 1 on the `"camera"` key.
+One capture records 1280×720 at 30fps, drops the first second while auto-exposure settles, and keeps 5 frames at 4fps (about 80 KB each). It takes about 2s. Concurrency is 1 on the `"camera"` key.
 
 How a frame gets from hands to the page:
 
@@ -148,7 +148,7 @@ How a frame gets from hands to the page:
 
 ## The Drip Detective (y3) 🕵️
 
-`gather-pot-evidence` batches `photo.captured` (max 8, 10s timeout, keyed on `request_id`), so one run sees all 8 frames. It asks the `drip-detective` agent with `dripDetective.start({ request_id, keys }).result()`. The agent reads the JPEGs from R2, hands them to the model as image blocks, and the model answers through a `file_verdict` tool, so the result is typed `{ pot, water, remark }`: `pot` is a coffee pot seated on the warming plate, `water` is water in the reservoir. A person facing the camera counts as development (a laptop webcam): the Drip Detective says so in `remark` and rules both true. `gather-pot-evidence` then sends `roastyyy/pot.verdict { request_id, pot, water, remark, frames }`.
+`gather-pot-evidence` batches `photo.captured` (max 5, the Inngest Cloud cap; 10s timeout, keyed on `request_id`), so one run sees all 5 frames. It asks the `drip-detective` agent with `dripDetective.start({ request_id, keys }).result()`. The agent reads the JPEGs from R2, hands them to the model as image blocks, and the model answers through a `file_verdict` tool, so the result is typed `{ pot, water, remark }`: `pot` is a coffee pot seated on the warming plate, `water` is water in the reservoir. A person facing the camera counts as development (a laptop webcam): the Drip Detective says so in `remark` and rules both true. `gather-pot-evidence` then sends `roastyyy/pot.verdict { request_id, pot, water, remark, frames }`.
 
 `brew-coffee` starts the `approval-y3-drip-detective` wait (1m timeout) in parallel with the `take-photo` invoke, because a wait only catches events sent after it starts. No verdict, no pot, or no water fails y3 with the Drip Detective's remark and adds a roast to the denial, which `onFailure` shows on the page.
 

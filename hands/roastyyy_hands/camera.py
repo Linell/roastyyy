@@ -1,6 +1,6 @@
 """Usage:
   uv run python -m roastyyy_hands.camera list
-  uv run python -m roastyyy_hands.camera snap [dir]    # 8 frames, ./snaps/ by default
+  uv run python -m roastyyy_hands.camera snap [dir]    # 5 frames, ./snaps/ by default
 """
 
 import asyncio
@@ -13,7 +13,7 @@ from pathlib import Path
 WARMUP_SECONDS = 1
 FRAMES_PER_SECOND = 4
 VIDEO_SIZE = "1280x720"
-SNAP_FRAMES = 8
+SNAP_FRAMES = 5
 
 
 class CameraError(Exception):

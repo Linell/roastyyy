@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 
-export const FRAMES_PER_PHOTO = 8;
+export const FRAMES_PER_PHOTO = 5;
 const UPLOAD_TTL_SECONDS = 5 * 60;
 const encoder = new TextEncoder();
 
