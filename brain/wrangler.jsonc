@@ -13,7 +13,7 @@
     "VOODOO_URL": "https://auth.example.com",
     "BRAIN_URL": "https://coffee.example.com",
     "OWNER_ID": "",
-    "TOAST_PERIOD": "8h",
+    "BREW_PERIOD": "8h",
     "GOOGLE_CLIENT_ID": ""
   }
 }

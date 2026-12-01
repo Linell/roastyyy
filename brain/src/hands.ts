@@ -3,17 +3,17 @@ import {
   alexaSetDeviceOutputSchema,
   takePhotoInputSchema,
   takePhotoOutputSchema,
-} from "@toastyyy/contracts";
+} from "@roastyyy/contracts";
 import { referenceFunction } from "inngest";
 
 export const alexaSetDevice = referenceFunction({
-  appId: "toastyyy-hands",
+  appId: "roastyyy-hands",
   functionId: "alexa-set-device",
   schemas: { data: alexaSetDeviceInputSchema, return: alexaSetDeviceOutputSchema },
 });
 
 export const takePhoto = referenceFunction({
-  appId: "toastyyy-hands",
+  appId: "roastyyy-hands",
   functionId: "take-photo",
   schemas: { data: takePhotoInputSchema, return: takePhotoOutputSchema },
 });

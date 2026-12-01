@@ -7,8 +7,8 @@ import pydantic
 from alexapy.errors import AlexapyLoginError
 from inngest.connect import connect
 
-from toastyyy_hands import alexa, camera
-from toastyyy_hands.contracts import (
+from roastyyy_hands import alexa, camera
+from roastyyy_hands.contracts import (
     AlexaSetDeviceInput,
     AlexaSetDeviceOutput,
     PhotoCaptured,
@@ -17,44 +17,46 @@ from toastyyy_hands.contracts import (
     TakePhotoOutput,
 )
 
-client = inngest.Inngest(app_id="toastyyy-hands")
-logger = logging.getLogger("toastyyy_hands")
+client = inngest.Inngest(app_id="roastyyy-hands")
+logger = logging.getLogger("roastyyy_hands")
 
 
 @client.create_function(
     fn_id="alexa-set-device",
-    trigger=inngest.TriggerEvent(event="toastyyy/device.set"),
+    trigger=inngest.TriggerEvent(event="roastyyy/device.set"),
     concurrency=[inngest.Concurrency(limit=1, key='"alexa"', scope="env")],
-    priority=inngest.Priority(run="event.data.device == 'toaster' ? 600 : 0"),
 )
 async def alexa_set_device(ctx: inngest.Context) -> dict:
     try:
         data = AlexaSetDeviceInput.model_validate(ctx.event.data)
-        names = alexa.alexa_names(data.device)
+        names = alexa.alexa_names("coffee")
     except (pydantic.ValidationError, alexa.UnknownDevice) as e:
         raise inngest.NonRetriableError(str(e)) from e
 
     async def send_and_confirm() -> bool:
-        logger.info("%s %s: %s", data.device, data.power, ", ".join(names))
+        logger.info("coffee %s: %s", data.power, ", ".join(names))
         try:
             confirmed = await alexa.set_power(names, on=data.power == Power.on)
-        except (alexa.NotLoggedIn, alexa.UnknownDevice) as e:
+        except (alexa.NotLoggedIn, alexa.UnknownDevice, alexa.DeviceUnreachable) as e:
             raise inngest.NonRetriableError(str(e)) from e
         except AlexapyLoginError:
             await alexa.forget_login()
             raise
-        logger.info("%s %s: done (confirmed=%s)", data.device, data.power, confirmed)
+        except Exception:
+            logger.exception("coffee %s failed", data.power)
+            raise
+        logger.info("coffee %s: done (confirmed=%s)", data.power, confirmed)
         return confirmed
 
     confirmed = await ctx.step.run("set-power", send_and_confirm)
-    return AlexaSetDeviceOutput(
-        device=data.device, alexa_names=names, power=data.power, confirmed=confirmed
-    ).model_dump(mode="json")
+    return AlexaSetDeviceOutput(alexa_names=names, power=data.power, confirmed=confirmed).model_dump(
+        mode="json"
+    )
 
 
 @client.create_function(
     fn_id="take-photo",
-    trigger=inngest.TriggerEvent(event="toastyyy/photo.requested"),
+    trigger=inngest.TriggerEvent(event="roastyyy/photo.requested"),
     concurrency=[inngest.Concurrency(limit=1, key='"camera"', scope="env")],
 )
 async def take_photo(ctx: inngest.Context) -> dict:
@@ -82,7 +84,7 @@ async def take_photo(ctx: inngest.Context) -> dict:
         "photo-captured",
         [
             inngest.Event(
-                name="toastyyy/photo.captured",
+                name="roastyyy/photo.captured",
                 data=PhotoCaptured(request_id=data.request_id, key=key).model_dump(mode="json"),
             )
             for key in keys

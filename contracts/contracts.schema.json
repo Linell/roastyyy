@@ -3,7 +3,7 @@
   "title": "Contract",
   "anyOf": [
     {
-      "$ref": "#/$defs/ToastRequest"
+      "$ref": "#/$defs/BrewRequest"
     },
     {
       "$ref": "#/$defs/AlexaSetDeviceInput"
@@ -21,11 +21,11 @@
       "$ref": "#/$defs/PhotoCaptured"
     },
     {
-      "$ref": "#/$defs/BreadVerdict"
+      "$ref": "#/$defs/PotVerdict"
     }
   ],
   "$defs": {
-    "ToastRequest": {
+    "BrewRequest": {
       "type": "object",
       "properties": {
         "request_id": {
@@ -41,13 +41,6 @@
     "AlexaSetDeviceInput": {
       "type": "object",
       "properties": {
-        "device": {
-          "type": "string",
-          "enum": [
-            "toaster",
-            "coffee"
-          ]
-        },
         "power": {
           "type": "string",
           "enum": [
@@ -57,20 +50,12 @@
         }
       },
       "required": [
-        "device",
         "power"
       ]
     },
     "AlexaSetDeviceOutput": {
       "type": "object",
       "properties": {
-        "device": {
-          "type": "string",
-          "enum": [
-            "toaster",
-            "coffee"
-          ]
-        },
         "alexa_names": {
           "type": "array",
           "items": {
@@ -90,7 +75,6 @@
         }
       },
       "required": [
-        "device",
         "alexa_names",
         "power",
         "confirmed"
@@ -163,7 +147,7 @@
         "key"
       ]
     },
-    "BreadVerdict": {
+    "PotVerdict": {
       "type": "object",
       "properties": {
         "request_id": {
@@ -171,15 +155,17 @@
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
-        "bread": {
-          "type": "boolean"
+        "pot": {
+          "type": "boolean",
+          "description": "The coffee pot is seated on the warming plate"
         },
-        "lever_down": {
-          "type": "boolean"
+        "water": {
+          "type": "boolean",
+          "description": "There is visible water in the coffee maker's reservoir"
         },
         "remark": {
           "type": "string",
-          "description": "The inspector's one-sentence take on the frames"
+          "description": "The Drip Detective's one-sentence take on the frames"
         },
         "frames": {
           "type": "integer",
@@ -190,8 +176,8 @@
       },
       "required": [
         "request_id",
-        "bread",
-        "lever_down",
+        "pot",
+        "water",
         "remark",
         "frames"
       ]

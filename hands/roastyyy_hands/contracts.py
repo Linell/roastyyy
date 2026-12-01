@@ -9,13 +9,8 @@ from uuid import UUID
 from pydantic import AnyUrl, BaseModel, Field, RootModel, conint
 
 
-class ToastRequest(BaseModel):
+class BrewRequest(BaseModel):
     request_id: UUID
-
-
-class Device(StrEnum):
-    toaster = 'toaster'
-    coffee = 'coffee'
 
 
 class Power(StrEnum):
@@ -24,12 +19,10 @@ class Power(StrEnum):
 
 
 class AlexaSetDeviceInput(BaseModel):
-    device: Device
     power: Power
 
 
 class AlexaSetDeviceOutput(BaseModel):
-    device: Device
     alexa_names: list[str]
     power: Power
     confirmed: bool = Field(
@@ -59,12 +52,14 @@ class PhotoCaptured(BaseModel):
     key: str
 
 
-class BreadVerdict(BaseModel):
+class PotVerdict(BaseModel):
     request_id: UUID
-    bread: bool
-    lever_down: bool
+    pot: bool = Field(..., description='The coffee pot is seated on the warming plate')
+    water: bool = Field(
+        ..., description="There is visible water in the coffee maker's reservoir"
+    )
     remark: str = Field(
-        ..., description="The inspector's one-sentence take on the frames"
+        ..., description="The Drip Detective's one-sentence take on the frames"
     )
     frames: conint(ge=-9007199254740991, le=9007199254740991) = Field(
         ..., description='How many frames the verdict looked at'
@@ -73,21 +68,21 @@ class BreadVerdict(BaseModel):
 
 class Contract(
     RootModel[
-        ToastRequest
+        BrewRequest
         | AlexaSetDeviceInput
         | AlexaSetDeviceOutput
         | TakePhotoInput
         | TakePhotoOutput
         | PhotoCaptured
-        | BreadVerdict
+        | PotVerdict
     ]
 ):
     root: (
-        ToastRequest
+        BrewRequest
         | AlexaSetDeviceInput
         | AlexaSetDeviceOutput
         | TakePhotoInput
         | TakePhotoOutput
         | PhotoCaptured
-        | BreadVerdict
+        | PotVerdict
     ) = Field(..., title='Contract')

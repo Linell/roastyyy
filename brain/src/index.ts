@@ -1,26 +1,26 @@
-import { approvalGranted, approvalRejected, toastRequestSchema } from "@toastyyy/contracts";
+import { approvalGranted, approvalRejected, brewRequestSchema } from "@roastyyy/contracts";
 import { env } from "cloudflare:workers";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { mcpCallback } from "inngest/experimental";
 import { serve } from "inngest/hono";
 import { getSubscriptionToken } from "inngest/realtime";
-import { googleClientSecret } from "./agents/calendar-clerk.ts";
+import { googleClientSecret } from "./agents/coffee-break.ts";
 import { identify, requireOwner, timezoneOf } from "./auth.ts";
-import { agents, inngest, requestToast, toastChannel } from "./client.ts";
+import { agents, inngest, requestBrew, brewChannel } from "./client.ts";
 import { isFrameKey, uploadAllowed } from "./frames.ts";
-import { breadForensics } from "./functions/bread-forensics.ts";
-import { makeToast } from "./functions/make-toast.ts";
+import { gatherEvidence } from "./functions/gather-evidence.ts";
+import { brewCoffee } from "./functions/brew-coffee.ts";
 import { mcpTokenStore } from "./mcp-token-store.ts";
-import { activeRun, pastRuns, recordProgress } from "./runs.ts";
+import { activeRun, pastRuns, recordOutcome, recordRequested, brewedRecently } from "./runs.ts";
 
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
 const app = new Hono();
 
 function requestIdParam(c: Context) {
-  const parsed = toastRequestSchema.safeParse({ request_id: c.req.param("request_id") });
-  if (!parsed.success) throw new HTTPException(400, { message: "Not a toast request id" });
+  const parsed = brewRequestSchema.safeParse({ request_id: c.req.param("request_id") });
+  if (!parsed.success) throw new HTTPException(400, { message: "Not a brew request id" });
   return parsed.data.request_id;
 }
 
@@ -39,9 +39,11 @@ app.get("/login", requireOwner, (c) => c.redirect("/"));
 
 app.get("/realtime/token", async (c) => {
   const owner = (await identify(c).catch(() => "signed-out")) === "owner";
-  const topics: ("progress" | "frame" | "calendar")[] = owner ? ["progress", "frame", "calendar"] : ["progress", "frame"];
-  const { key, apiBaseUrl } = await getSubscriptionToken(inngest, { channel: toastChannel, topics });
-  return c.json({ key, apiBaseUrl, channel: toastChannel.name, topics });
+  const topics: ("progress" | "outcome" | "frame" | "calendar")[] = owner
+    ? ["progress", "outcome", "frame", "calendar"]
+    : ["progress", "outcome", "frame"];
+  const { key, apiBaseUrl } = await getSubscriptionToken(inngest, { channel: brewChannel, topics });
+  return c.json({ key, apiBaseUrl, channel: brewChannel.name, topics });
 });
 
 app.get("/runs/active", async (c) => c.json(await activeRun()));
@@ -58,7 +60,7 @@ app.put("/frames/:request_id/:file", async (c) => {
   if (jpeg.byteLength > MAX_FRAME_BYTES) return c.text("Frame too large", 413);
 
   await env.FRAMES.put(key, jpeg, { httpMetadata: { contentType: "image/jpeg" } });
-  await inngest.realtime.publish(toastChannel.frame, {
+  await inngest.realtime.publish(brewChannel.frame, {
     request_id: c.req.param("request_id"),
     key,
     url: `/frames/${key}`,
@@ -75,26 +77,30 @@ app.get("/frames/:request_id/:file", async (c) => {
   });
 });
 
-app.post("/toast", requireOwner, async (c) => {
-  const request_id = await requestToast(await timezoneOf(c));
-  const requested = { request_id, stage: "requested" as const };
-  await recordProgress(requested);
-  await inngest.realtime.publish(toastChannel.progress, requested);
+app.post("/brew", requireOwner, async (c) => {
+  if (await brewedRecently(env.BREW_PERIOD)) {
+    return c.text(`The coffee maker is descaling its soul. One brew per ${env.BREW_PERIOD}, come back later.`, 429);
+  }
+  const request_id = await requestBrew(await timezoneOf(c));
+  await recordRequested(request_id);
+  await inngest.realtime.publish(brewChannel.progress, { request_id, step: "request", status: "passed" });
   return c.json({ request_id });
 });
 
-app.post("/toast/:request_id/approve", requireOwner, async (c) => {
+app.post("/brew/:request_id/approve", requireOwner, async (c) => {
   const request_id = requestIdParam(c);
   await inngest.send(approvalGranted.create({ request_id }));
   return c.json({ request_id });
 });
 
-app.post("/toast/:request_id/reject", requireOwner, async (c) => {
+app.post("/brew/:request_id/reject", requireOwner, async (c) => {
   const request_id = requestIdParam(c);
   await inngest.send(approvalRejected.create({ request_id }));
-  const cancelled = { request_id, stage: "cancelled" as const };
-  await recordProgress(cancelled);
-  await inngest.realtime.publish(toastChannel.progress, cancelled);
+  const cancelled = { request_id, outcome: "cancelled" as const, message: "Not today. Brew cancelled." };
+  for (const progress of await recordOutcome(cancelled)) {
+    await inngest.realtime.publish(brewChannel.progress, progress);
+  }
+  await inngest.realtime.publish(brewChannel.outcome, cancelled);
   return c.json({ request_id });
 });
 
@@ -106,12 +112,19 @@ const finishCalendarSignIn = mcpCallback({
 
 app.get("/mcp/callback", requireOwner, async (c) => {
   const res = await finishCalendarSignIn(c.req.raw);
+  const location = res.headers.get("location");
+  if (location && new URL(location).hostname === "accounts.google.com") {
+    const googleSignIn = new URL(location);
+    googleSignIn.searchParams.set("access_type", "offline");
+    googleSignIn.searchParams.set("prompt", "consent");
+    return Response.redirect(googleSignIn.toString(), 302);
+  }
   if (!res.ok) return res;
   const headers = new Headers(res.headers);
   headers.set("location", "/");
   return new Response(null, { status: 302, headers });
 });
 
-app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [makeToast, breadForensics, ...agents.functions()] }));
+app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [brewCoffee, gatherEvidence,...agents.functions()] }));
 
 export default app;

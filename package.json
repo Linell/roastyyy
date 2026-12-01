@@ -1,14 +1,14 @@
 {
-  "name": "toastyyy",
+  "name": "roastyyy",
   "private": true,
-  "description": "A toaster that needs three approvals: an Inngest workflows demo",
+  "description": "A coffee pot that needs three approvals: an Inngest workflows demo",
   "license": "MIT",
   "packageManager": "pnpm@10.15.1",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
-    "gen": "pnpm --filter @toastyyy/contracts gen",
+    "gen": "pnpm --filter @roastyyy/contracts gen",
     "typecheck": "pnpm -r exec tsc -p ."
   }
 }

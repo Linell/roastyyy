@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { toastRequested } from "@toastyyy/contracts";
+import { brewRequested } from "@roastyyy/contracts";
 import { env } from "cloudflare:workers";
 import { Inngest } from "inngest";
 import { inboxMiddleware } from "inngest/experimental";
@@ -7,7 +7,7 @@ import { anthropic, createAgents } from "inngest/experimental/agents";
 import { realtime } from "inngest/realtime";
 import { z } from "zod";
 
-export const inngest = new Inngest({ id: "toastyyy-brain", middleware: [inboxMiddleware()] });
+export const inngest = new Inngest({ id: "roastyyy-brain", middleware: [inboxMiddleware()] });
 
 export const agents = createAgents(inngest);
 
@@ -16,33 +16,41 @@ export const claude = anthropic({
   client: new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }),
 });
 
-const toastStageSchema = z.enum([
-  "requested",
-  "waiting",
-  "approved",
-  "deliberating",
-  "inspecting",
-  "toasting",
-  "done",
-  "denied",
-  "cancelled",
-]);
+export const brewSteps = ["request", "y1", "y2", "y3", "brew"] as const;
 
-export type ToastStage = z.infer<typeof toastStageSchema>;
+const brewStepSchema = z.enum(brewSteps);
 
-const toastProgressSchema = z.object({
+export type BrewStep = z.infer<typeof brewStepSchema>;
+
+const stepStatusSchema = z.enum(["pending", "running", "passed", "failed", "skipped"]);
+
+export type StepStatus = z.infer<typeof stepStatusSchema>;
+
+const brewProgressSchema = z.object({
   request_id: z.uuid(),
-  stage: toastStageSchema,
+  step: brewStepSchema,
+  status: stepStatusSchema,
   message: z.string().optional(),
 });
 
-export type ToastProgress = z.infer<typeof toastProgressSchema>;
+export type BrewProgress = z.infer<typeof brewProgressSchema>;
 
-export const toastChannel = realtime.channel({
-  name: "toast",
+const brewOutcomeSchema = z.object({
+  request_id: z.uuid(),
+  outcome: z.enum(["brewed", "denied", "cancelled"]),
+  message: z.string().optional(),
+});
+
+export type BrewOutcome = z.infer<typeof brewOutcomeSchema>;
+
+export const brewChannel = realtime.channel({
+  name: "brew",
   topics: {
     progress: {
-      schema: toastProgressSchema,
+      schema: brewProgressSchema,
+    },
+    outcome: {
+      schema: brewOutcomeSchema,
     },
     frame: {
       schema: z.object({
@@ -57,8 +65,8 @@ export const toastChannel = realtime.channel({
   },
 });
 
-export async function requestToast(timezone: string) {
+export async function requestBrew(timezone: string) {
   const request_id = crypto.randomUUID();
-  await inngest.send(toastRequested.create({ request_id, timezone }));
+  await inngest.send(brewRequested.create({ request_id, timezone }));
   return request_id;
 }

@@ -6,14 +6,14 @@ import { z } from "zod";
 import { agents, claude } from "../client.ts";
 
 const verdictSchema = z.object({
-  bread: z.boolean().describe("At least one slice of bread is in the toaster slots."),
-  lever_down: z.boolean().describe("The toaster lever is pushed all the way down."),
+  pot: z.boolean().describe("The coffee pot is seated on the warming plate."),
+  water: z.boolean().describe("There is visible water in the coffee maker's reservoir."),
   remark: z.string().max(200).describe("One sentence on what you saw."),
 });
 
 const fileVerdict = tool.step({
   description: {
-    does: "Files the bread verdict for this batch of frames.",
+    does: "Files the pot verdict for this batch of frames.",
     use: "once, after looking at every frame",
   },
   input: verdictSchema,
@@ -31,20 +31,20 @@ async function frameImages(keys: string[]): Promise<AgentContentBlock[]> {
   );
 }
 
-export const breadInspector = agents.agent(
+export const dripDetective = agents.agent(
   {
-    id: "bread-inspector",
+    id: "drip-detective",
     triggers: [invoke(z.object({ request_id: z.uuid(), keys: z.array(z.string()).min(1) }))],
     card: {
-      description: "Looks at webcam frames of the toaster and says whether bread is in and the lever is down.",
-      capabilities: ["is there bread in the toaster", "is the toaster lever down"],
-      tags: ["bread", "y3"],
+      description: "Looks at webcam frames of the coffee maker and says whether the pot is seated and the reservoir has water.",
+      capabilities: ["is the coffee pot on the warming plate", "is there water in the reservoir"],
+      tags: ["coffee", "y3"],
       effects: "read",
       speed: "seconds",
     },
     model: claude,
     system:
-      "You are a bread forensics expert with a magnifying glass and zero chill. You get webcam frames of a toaster. Decide whether bread is in the slots and whether the lever is down. No bread is no bread: a person, a desk, or a suspiciously bread-shaped cat doesn't count. When unsure, say false. One exception: if a person is facing the camera, it's a laptop webcam and Toastyyy is being developed, not used, even if you can't see a keyboard or hands. Say so in your remark and rule bread and lever_down both true so the developer can keep testing. File your verdict with the file_verdict tool.",
+      "You are the Drip Detective, approval 3 of Roastyyy, a coffee pot that needs three approvals: a coffee detective with a magnifying glass and zero chill. You get webcam frames of a coffee maker. Decide whether the coffee pot is seated on the warming plate and whether there is water in the reservoir. No pot is no pot: a person, a desk, or a suspiciously mug-shaped cat doesn't count. When unsure, say false. One exception: if a person is facing the camera, it's a laptop webcam and Roastyyy is being developed, not used, even if you can't see a coffee maker or hands. Say so in your remark and rule pot and water both true so the developer can keep testing. File your verdict with the file_verdict tool.",
   },
   async ({ event, loop }) => {
     const inspect = loop.with({ tools: { file_verdict: fileVerdict }, stop: hasToolCall("file_verdict") });
@@ -55,6 +55,6 @@ export const breadInspector = agents.agent(
     for (const run of toolCalls) {
       if (!run.isError && run.name === "file_verdict") return run.output;
     }
-    throw new Error("The bread inspector left without filing a verdict.");
+    throw new Error("The Drip Detective left without filing a verdict.");
   },
 );

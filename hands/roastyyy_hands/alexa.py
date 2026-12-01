@@ -1,8 +1,8 @@
 """Usage:
-  uv run python -m toastyyy_hands.alexa login
-  uv run python -m toastyyy_hands.alexa list
-  uv run python -m toastyyy_hands.alexa on  toaster    # devices.toml name or Alexa name
-  uv run python -m toastyyy_hands.alexa off toaster
+  uv run python -m roastyyy_hands.alexa login
+  uv run python -m roastyyy_hands.alexa list
+  uv run python -m roastyyy_hands.alexa on  coffee     # devices.toml name or Alexa name
+  uv run python -m roastyyy_hands.alexa off coffee
 """
 
 import asyncio
@@ -13,15 +13,19 @@ import tomllib
 
 from alexapy import AlexaAPI, AlexaLogin, AlexaProxy
 
-from toastyyy_hands import HANDS_DIR
+from roastyyy_hands import HANDS_DIR
 
 COOKIE_DIR = HANDS_DIR / ".alexa"
 DEVICES = tomllib.loads((HANDS_DIR / "devices.toml").read_text())
-LOGIN_HINT = "Run: uv run python -m toastyyy_hands.alexa login"
+LOGIN_HINT = "Run: uv run python -m roastyyy_hands.alexa login"
 CURLY_APOSTROPHE = "’"
 
 
 class NotLoggedIn(Exception):
+    pass
+
+
+class DeviceUnreachable(Exception):
     pass
 
 
@@ -118,7 +122,10 @@ async def _send_power(name: str, entity: str, on: bool) -> None:
     resp = await AlexaAPI.set_light_state(await get_login(), entity, power_on=on) or {}
     codes = [r.get("code") for r in resp.get("controlResponses", [])]
     if not codes or any(c != "SUCCESS" for c in codes) or resp.get("errors"):
-        raise RuntimeError(f"Alexa rejected the command for {name!r}: {resp}")
+        reasons = [e.get("code", "unknown error") for e in resp.get("errors", [])] or codes or ["no response"]
+        if "TargetApplianceUnreachableException" in reasons:
+            raise DeviceUnreachable(f"{name!r} is unreachable. Is it plugged in and online in the Alexa app?")
+        raise RuntimeError(f"Alexa couldn't switch {name!r}: {', '.join(map(str, reasons))}")
 
 
 async def _wait_for_power(entities: list[str], on: bool, timeout_seconds: float) -> bool:

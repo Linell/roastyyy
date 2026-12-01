@@ -9,7 +9,7 @@ import { schemas } from "./index.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const hands = resolve(here, "../hands");
 const schemaPath = resolve(here, "contracts.schema.json");
-const outPath = resolve(hands, "toastyyy_hands/contracts.py");
+const outPath = resolve(hands, "roastyyy_hands/contracts.py");
 
 const $defs = Object.fromEntries(
   Object.entries(schemas).map(([name, s]) => {

@@ -1,6 +1,6 @@
 """Usage:
-  uv run python -m toastyyy_hands.camera list
-  uv run python -m toastyyy_hands.camera snap [dir]    # 8 frames, ./snaps/ by default
+  uv run python -m roastyyy_hands.camera list
+  uv run python -m roastyyy_hands.camera snap [dir]    # 8 frames, ./snaps/ by default
 """
 
 import asyncio
@@ -24,7 +24,7 @@ def camera_name() -> str:
     name = os.environ.get("CAMERA_NAME")
     if not name:
         raise CameraError(
-            "Set CAMERA_NAME in hands/.env (see: uv run python -m toastyyy_hands.camera list)"
+            "Set CAMERA_NAME in hands/.env (see: uv run python -m roastyyy_hands.camera list)"
         )
     return name
 

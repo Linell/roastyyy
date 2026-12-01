@@ -11,6 +11,6 @@ declare namespace Cloudflare {
     GOOGLE_CLIENT_SECRET: string;
     MCP_TOKEN_KEY: string;
     DB: D1Database;
-    TOAST_PERIOD: `${number}${"s" | "m" | "h" | "d"}`;
+    BREW_PERIOD: `${number}${"s" | "m" | "h" | "d"}`;
   }
 }

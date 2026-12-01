@@ -1,7 +1,7 @@
 [project]
-name = "toastyyy-hands"
+name = "roastyyy-hands"
 version = "0.1.0"
-description = "Toastyyy hands: Inngest Connect worker for Alexa devices and the webcam"
+description = "Roastyyy hands: Inngest Connect worker for Alexa devices and the webcam"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [

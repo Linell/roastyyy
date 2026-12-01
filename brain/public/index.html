@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#F7DA10">
-<title>Toastyyy</title>
+<title>Roastyyy</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
-  :root { --ink: #020202; --yellow: #F7DA10; --red: #F65C4F; --green: #0BDD48; --white: #fff; }
+  :root { --ink: #020202; --yellow: #F7DA10; --red: #F65C4F; --green: #0BDD48; --white: #fff; --cream: #F3E3C3; --coffee: #6F3B1E; --brew-time: 30s; }
   * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; padding: 16px;
@@ -19,6 +19,7 @@
     font-family: Circular, Inter, system-ui, sans-serif;
   }
   .card {
+    position: relative; z-index: 1;
     width: 100%; max-width: 440px; background: var(--white);
     border: 3px solid var(--ink); border-radius: 20px; box-shadow: 8px 8px 0 var(--ink);
     padding: 32px;
@@ -27,13 +28,24 @@
   .label { font-family: "Whyte Mono", ui-monospace, monospace; text-transform: uppercase; font-size: 12px; letter-spacing: 0.08em; }
   .tagline { text-align: center; margin: 0 0 8px; }
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  li {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 10px 14px; border: 3px solid var(--ink); border-radius: 12px;
+  #steps { grid-template-columns: 1fr 1fr; }
+  #steps li { grid-column: 1 / -1; min-width: 0; padding: 10px 14px; border: 3px solid var(--ink); border-radius: 12px; }
+  #steps li.half { grid-column: auto; }
+  #steps .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #steps .row small { display: block; margin-bottom: 2px; font-size: 10px; opacity: .6; }
+  #steps .detail { margin: 6px 0 0; font-family: Circular, Inter, system-ui, sans-serif; text-transform: none; letter-spacing: 0; font-size: 13px; overflow-wrap: anywhere; }
+  #steps .detail:empty { display: none; }
+  .running { background: var(--yellow); }
+  .passed { background: var(--green); }
+  .failed { background: var(--red); }
+  .skipped { border-style: dashed !important; opacity: .5; }
+  .mark { flex: none; }
+  .running .mark {
+    width: 14px; height: 14px; border: 3px solid var(--ink); border-top-color: transparent; border-radius: 50%;
+    animation: spin .8s linear infinite;
   }
-  li.reached { background: var(--green); }
-  li.current { background: var(--yellow); }
-  li.failed { background: var(--red); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 420px) { .card { padding: 20px; } }
   #frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 16px; }
   #frames img {
     width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block;
@@ -57,56 +69,148 @@
   #reject { background: var(--red); }
   [hidden] { display: none !important; }
   #past h2 { font-family: Whyte, Inter, sans-serif; font-weight: 900; font-size: 24px; margin: 0 0 16px; }
-  #past ol li { display: grid; gap: 8px; justify-content: stretch; }
+  #past ol li { display: grid; gap: 8px; padding: 10px 14px; border: 3px solid var(--ink); border-radius: 12px; }
   #past header { display: flex; justify-content: space-between; gap: 8px; }
-  #past .done { background: var(--green); }
+  #past .brewed { background: var(--green); }
   #past .denied, #past .cancelled { background: var(--red); }
   #past p { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; }
-  #past .thumbs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+  #past .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  #past .chips span { padding: 2px 6px; border: 2px solid var(--ink); border-radius: 6px; background: var(--white); font-size: 11px; }
+  #past .chips .passed { background: var(--green); }
+  #past .chips .failed { background: var(--ink); color: var(--white); }
+  #past .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   #past .thumbs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border: 2px solid var(--ink); border-radius: 4px; }
   #signin, #connect-calendar { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
+
+  .bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .mug-float { position: absolute; top: 0; left: var(--x); width: var(--size); animation: drift var(--dur) linear var(--delay) infinite; }
+  .mug-float .inner { transform-origin: 50% 80%; }
+  .mug-float svg { display: block; width: 100%; overflow: visible; }
+  .mug-float .mug { fill: var(--cream); transition: fill 1s; }
+  .mug-float .steam { opacity: 0; transition: opacity 1s; }
+  @keyframes drift {
+    from { transform: translateY(110vh) rotate(var(--r)); }
+    to { transform: translateY(-30vh) rotate(calc(var(--r) + 50deg)); }
+  }
+  [data-bg="waiting"] .mug-float { animation-play-state: paused; }
+  [data-bg="waiting"] .inner { animation: bob 1.4s ease-in-out calc(var(--i) * -0.3s) infinite alternate; }
+  @keyframes bob { to { transform: translateY(-14px) rotate(-6deg); } }
+  [data-bg="agents"] .inner { animation: sniff .5s ease-in-out calc(var(--i) * -0.1s) infinite alternate; }
+  @keyframes sniff { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
+  [data-bg="brewing"] .mug, [data-bg="brewed"] .mug { fill: var(--coffee); }
+  [data-bg="brewing"] .mug { transition: fill var(--brew-time) linear; }
+  [data-bg="brewing"] .steam { opacity: 1; animation: steam 1.8s ease-in calc(var(--i) * -0.4s) infinite; }
+  @keyframes steam { from { transform: translateY(6px); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(-18px); opacity: 0; } }
+  [data-bg="brewed"] .inner { animation: pop .8s cubic-bezier(.3, 1.8, .5, 1) calc(var(--i) * 0.05s) 3; }
+  @keyframes pop { 40% { transform: translateY(-70px) scale(1.15); } }
+  [data-bg="denied"] .mug-float { animation-play-state: paused; }
+  [data-bg="denied"] .inner { animation: flop 1.2s cubic-bezier(.5, 0, .9, .4) calc(var(--i) * 0.05s) forwards; }
+  [data-bg="denied"] .mug { fill: #B9AE9C; }
+  @keyframes flop { 20% { transform: translateY(-10px) rotate(-10deg); } to { transform: translateY(130vh) rotate(200deg); } }
+  .drip {
+    position: absolute; top: -20px; left: var(--x); width: var(--size); height: var(--size);
+    background: var(--coffee); border: 2px solid var(--ink); border-radius: 50%; opacity: 0;
+  }
+  [data-bg="brewed"] .drip { animation: drip var(--dur) ease-in var(--delay) 2; }
+  @keyframes drip { 5% { opacity: 1; } to { transform: translateY(110vh) rotate(540deg); opacity: 1; } }
+  .agent {
+    position: absolute; font-size: 56px; line-height: 1; filter: drop-shadow(3px 3px 0 var(--ink));
+    opacity: 0; scale: .3; transition: opacity .4s, scale .5s cubic-bezier(.3, 1.6, .5, 1);
+  }
+  [data-y2="running"] .agent.barista, [data-y2="running"] .agent.coffee-break, [data-y3="running"] .agent.drip-detective { opacity: 1; scale: 1; }
+  .agent.barista { top: 6%; left: 8%; animation: announce 1.2s ease-in-out infinite; }
+  @keyframes announce { 0%, 100% { transform: rotate(-18deg); } 20% { transform: rotate(-8deg) translateY(-10px); } 40% { transform: rotate(-22deg); } 60% { transform: rotate(-6deg) translateY(-6px); } }
+  .agent.barista i { position: absolute; left: 70%; top: -30%; font-size: 24px; font-style: normal; animation: notes 1.2s ease-out infinite; }
+  @keyframes notes { from { opacity: 0; transform: translate(0, 10px) scale(.6); } 30% { opacity: 1; } to { opacity: 0; transform: translate(18px, -24px) rotate(20deg); } }
+  .agent.coffee-break { top: 6%; right: 8%; animation: tick 4s steps(8) infinite, rattle .25s ease-in-out infinite alternate; }
+  @keyframes tick { to { rotate: 360deg; } }
+  @keyframes rattle { to { translate: 2px -1px; } }
+  .agent.drip-detective { top: 0; left: 0; animation: investigate 9s ease-in-out infinite; }
+  .agent.drip-detective i { position: absolute; left: 60%; top: 40%; font-size: 32px; font-style: normal; animation: squint 1.6s ease-in-out infinite; }
+  @keyframes squint { 0%, 100% { transform: translate(0, 0) rotate(0); } 30% { transform: translate(14px, -10px) rotate(-15deg) scale(1.2); } 60% { transform: translate(4px, 8px) rotate(10deg); } }
+  @keyframes investigate {
+    0% { transform: translate(10vw, 70vh) rotate(-10deg); }
+    25% { transform: translate(70vw, 82vh) rotate(15deg); }
+    50% { transform: translate(78vw, 40vh) rotate(-5deg); }
+    75% { transform: translate(5vw, 30vh) rotate(10deg); }
+    100% { transform: translate(10vw, 70vh) rotate(-10deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bg * { animation: none !important; transition: none !important; }
+    .mug-float { transform: translateY(var(--y)) rotate(var(--r)); }
+  }
 </style>
 </head>
 <body>
+  <div class="bg" aria-hidden="true">
+    <svg width="0" height="0" style="position:absolute">
+      <symbol id="steam" viewBox="0 0 100 100">
+        <g fill="none" stroke="#020202" stroke-width="7" stroke-linecap="round">
+          <path d="M33 22 q-6 -8 0 -16 q6 -8 0 -16"/>
+          <path d="M56 22 q-6 -8 0 -16 q6 -8 0 -16"/>
+        </g>
+      </symbol>
+      <symbol id="cup" viewBox="0 0 100 100">
+        <path fill="none" stroke="#020202" stroke-width="5" d="M76 44 h6 a13 13 0 0 1 0 26 h-6"/>
+        <path stroke="#020202" stroke-width="5" stroke-linejoin="round" d="M12 30 H76 V76 Q76 94 58 94 H30 Q12 94 12 76 Z"/>
+        <path fill="#fff" fill-opacity=".35" d="M20 38 H30 V84 Q22 82 20 74 Z"/>
+        <circle cx="36" cy="56" r="4" fill="#020202"/>
+        <circle cx="56" cy="56" r="4" fill="#020202"/>
+        <path d="M39 68 q7 6 14 0" fill="none" stroke="#020202" stroke-width="4" stroke-linecap="round"/>
+      </symbol>
+    </svg>
+    <div id="mugs"></div>
+    <div id="drips"></div>
+    <div class="agent barista">🧑‍🍳<i>🎵</i></div>
+    <div class="agent coffee-break">⏰</div>
+    <div class="agent drip-detective">🕵️<i>🔍</i></div>
+  </div>
   <main class="card">
-    <p class="label tagline">Three approvals. One toast.</p>
-    <h1>Toastyyy</h1>
-    <ol id="stages" class="label">
-      <li data-stage="requested">Requested <span></span></li>
-      <li data-stage="waiting">y1 · Human approval <span></span></li>
-      <li data-stage="deliberating">y2 · Toast oracle <span></span></li>
-      <li data-stage="inspecting">y3 · Bread forensics <span></span></li>
-      <li data-stage="toasting">Toasting <span></span></li>
-      <li data-stage="done">Toast <span></span></li>
+    <p class="label tagline">a coffee pot that needs three approvals</p>
+    <h1>roastyyy</h1>
+    <ol id="steps" class="label">
+      <li data-step="request"><div class="row"><span>Requested</span><span class="mark"></span></div><p class="detail"></p></li>
+      <li data-step="y1"><div class="row"><span><small>Approval 1</small>🙋 Human approval</span><span class="mark"></span></div><p class="detail"></p></li>
+      <li data-step="y2" class="half"><div class="row"><span><small>Approval 2</small>🧑‍🍳 The Barista</span><span class="mark"></span></div><p class="detail"></p></li>
+      <li data-step="y3" class="half"><div class="row"><span><small>Approval 3</small>🕵️ The Drip Detective</span><span class="mark"></span></div><p class="detail"></p></li>
+      <li data-step="brew"><div class="row"><span>Brew</span><span class="mark"></span></div><p class="detail"></p></li>
     </ol>
     <div id="frames" hidden></div>
-    <p id="message" class="label">Waiting for someone to want toast.</p>
+    <p id="message" class="label">Waiting for someone to want coffee.</p>
     <div class="actions">
-      <button id="request" hidden>Request Toast</button>
-      <button id="approve" hidden>Yes I Want Toast</button>
-      <button id="reject" hidden>Not Today, Toastyyy</button>
+      <button id="request" hidden>Request Coffee</button>
+      <button id="approve" hidden>Yes I Want Coffee</button>
+      <button id="reject" hidden>Not Today, Roastyyy</button>
     </div>
-    <a id="connect-calendar" class="label" hidden>Connect calendar</a>
+    <a id="connect-calendar" class="label" hidden>⏰ Connect the Coffee Break's calendar</a>
     <a id="signin" class="label" href="/login" hidden>Owner? Sign in</a>
   </main>
   <section id="past" class="card" hidden>
-    <h2>Past seshes</h2>
+    <h2>☕ Past Pots</h2>
     <ol class="label"></ol>
   </section>
   <script type="module">
     import { subscribe } from "https://esm.sh/inngest@4.27.0/realtime";
 
-    const rowPosition = { requested: 0, waiting: 1, approved: 2, deliberating: 2, inspecting: 3, toasting: 4, done: 6 };
+    const stepNames = ["request", "y1", "y2", "y3", "brew"];
+    const stepLabels = { request: "Requested", y1: "Approval 1", y2: "Approval 2", y3: "Approval 3", brew: "Brew" };
     const messages = {
-      requested: "Toast requested. Debouncing hunger…",
-      waiting: "Waiting for y1: a human has to want this.",
-      approved: "Approved.",
-      deliberating: "Asking the toast oracle. It is consulting the calendar clerk…",
-      inspecting: "Photographing the toaster for bread forensics…",
-      toasting: "Toasting.",
-      done: "Toast is done.",
-      cancelled: "Not today. Toast cancelled.",
+      "request:passed": "Coffee requested. Debouncing the craving…",
+      "y1:running": "Waiting for approval 1: a human has to want this.",
+      "y1:passed": "Approved. The Barista and the Drip Detective get to work.",
+      "y2:running": "🧑‍🍳 The Barista asks ⏰ the Coffee Break about your calendar while the 🕵️ Drip Detective photographs the coffee pot…",
+      "y3:running": "🧑‍🍳 The Barista asks ⏰ the Coffee Break about your calendar while the 🕵️ Drip Detective photographs the coffee pot…",
+      "y2:passed": "🧑‍🍳 The Barista approves. Waiting on the 🕵️ Drip Detective…",
+      "y3:passed": "🕵️ The Drip Detective approves. Waiting on the 🧑‍🍳 Barista…",
+      "y2+y3:passed": "🧑‍🍳 The Barista and the 🕵️ Drip Detective both approve.",
+      "brew:running": "☕ Brewing.",
+      brewed: "☕ Coffee is ready.",
+      denied: "Coffee denied.",
+      cancelled: "Not today. Coffee cancelled.",
     };
+    const marks = { pending: "", running: "", passed: "✓", failed: "✗", skipped: "–" };
+    const chipMarks = { ...marks, pending: "·", running: "…" };
+    const outcomes = { brewed: "Brewed", denied: "Denied", cancelled: "Cancelled" };
     const ui = {
       request: document.getElementById("request"),
       approve: document.getElementById("approve"),
@@ -114,37 +218,49 @@
       signin: document.getElementById("signin"),
       connectCalendar: document.getElementById("connect-calendar"),
       message: document.getElementById("message"),
-      stages: [...document.querySelectorAll("#stages li")],
+      steps: Object.fromEntries([...document.querySelectorAll("#steps li")].map((li) => [li.dataset.step, li])),
       frames: document.getElementById("frames"),
       past: document.getElementById("past"),
     };
-    const outcomes = { done: "Toasted", denied: "Denied", cancelled: "Cancelled" };
     let owner = false;
-    let current = { request_id: null, stage: null };
-    let position = -1;
-    let failed = false;
+    let current = { request_id: null, steps: {}, outcome: null };
 
-    const marks = { reached: "✓", current: "…", failed: "", "": "" };
+    document.getElementById("mugs").innerHTML = Array.from({ length: 22 }, (_, i) =>
+      `<div class="mug-float" style="--i:${i};--x:${(i * 53) % 97}%;--y:${(i * 41) % 100}vh;--size:${36 + ((i * 17) % 40)}px;--dur:${20 + ((i * 7) % 16)}s;--delay:${-((i * 13) % 34)}s;--r:${((i * 37) % 60) - 30}deg"><div class="inner"><svg viewBox="0 0 100 100"><use class="steam" href="#steam"/><use class="mug" href="#cup"/></svg></div></div>`,
+    ).join("");
+    document.getElementById("drips").innerHTML = Array.from({ length: 24 }, (_, i) =>
+      `<span class="drip" style="--x:${(i * 61) % 100}%;--size:${6 + (i % 4) * 3}px;--dur:${2 + (i % 5) * 0.4}s;--delay:${(i % 7) * 0.15}s"></span>`,
+    ).join("");
 
-    function rowClass(index) {
-      if (index < position) return "reached";
-      if (index > position) return "";
-      return failed ? "failed" : "current";
+    function backdrop() {
+      const { steps, outcome } = current;
+      if (outcome) return outcome === "brewed" ? "brewed" : "denied";
+      if (steps.brew?.status === "running") return "brewing";
+      if (steps.y2?.status === "running" || steps.y3?.status === "running") return "agents";
+      if (steps.y1?.status === "running") return "waiting";
+      return "idle";
     }
 
     function render() {
-      ui.stages.forEach((li, index) => {
-        li.className = rowClass(index);
-        li.querySelector("span").textContent = marks[li.className];
-      });
-      const idle = current.stage === null || current.stage === "done" || failed;
+      for (const name of stepNames) {
+        const { status = "", message = "" } = current.steps[name] ?? {};
+        const li = ui.steps[name];
+        li.classList.remove(...Object.keys(marks));
+        if (status) li.classList.add(status);
+        li.querySelector(".mark").textContent = marks[status] ?? "";
+        li.querySelector(".detail").textContent = message;
+      }
+      const idle = current.request_id === null || current.outcome !== null;
       ui.request.hidden = !owner || !idle;
-      ui.approve.hidden = ui.reject.hidden = !owner || current.stage !== "waiting";
+      ui.approve.hidden = ui.reject.hidden = !owner || idle || current.steps.y1?.status !== "running";
       ui.signin.hidden = owner;
+      Object.assign(document.body.dataset, { bg: backdrop(), y2: current.steps.y2?.status ?? "", y3: current.steps.y3?.status ?? "" });
     }
 
     function startRun(request_id) {
       if (current.request_id === request_id) return;
+      current = { request_id, steps: {}, outcome: null };
+      ui.request.disabled = ui.approve.disabled = ui.reject.disabled = false;
       ui.frames.replaceChildren();
       ui.frames.hidden = true;
     }
@@ -161,14 +277,30 @@
       ui.connectCalendar.hidden = false;
     }
 
+    function say(text, error = false) {
+      ui.message.className = error ? "label err" : "label";
+      ui.message.textContent = text;
+    }
+
+    function chips(steps) {
+      const row = Object.assign(document.createElement("div"), { className: "chips" });
+      row.append(
+        ...steps.map(({ step, status }) =>
+          Object.assign(document.createElement("span"), { className: status, textContent: `${stepLabels[step] ?? step} ${chipMarks[status] ?? ""}` }),
+        ),
+      );
+      return row;
+    }
+
     function pastRun(run) {
       const li = document.createElement("li");
-      li.className = run.stage;
+      li.className = run.status;
       const header = document.createElement("header");
       const when = new Date(run.requested_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
       header.append(Object.assign(document.createElement("span"), { textContent: when }));
-      header.append(Object.assign(document.createElement("span"), { textContent: outcomes[run.stage] }));
+      header.append(Object.assign(document.createElement("span"), { textContent: outcomes[run.status] }));
       li.append(header);
+      if (run.steps.length) li.append(chips(run.steps));
       if (run.message) li.append(Object.assign(document.createElement("p"), { textContent: run.message }));
       if (run.frames.length) {
         const thumbs = Object.assign(document.createElement("div"), { className: "thumbs" });
@@ -184,34 +316,52 @@
       ui.past.hidden = runs.length === 0;
     }
 
-    const handlers = { progress: show, frame: showFrame, calendar: offerCalendar };
-
-    function show(progress) {
-      startRun(progress.request_id);
-      current = progress;
-      failed = progress.stage === "denied" || progress.stage === "cancelled";
-      if (!failed) position = rowPosition[progress.stage];
-      if (progress.stage in outcomes) loadPastRuns();
-      ui.message.className = progress.stage === "denied" ? "label err" : "label";
-      ui.message.textContent = progress.message ?? messages[progress.stage] ?? progress.stage;
+    function showProgress({ request_id, step, status, message }) {
+      startRun(request_id);
+      current.steps[step] = { status, message };
+      if (current.outcome === null) {
+        const bothApproved = current.steps.y2?.status === "passed" && current.steps.y3?.status === "passed";
+        const text = messages[bothApproved && status === "passed" ? "y2+y3:passed" : `${step}:${status}`];
+        if (text) say(text);
+      }
       render();
     }
+
+    function showOutcome({ request_id, outcome, message }) {
+      startRun(request_id);
+      current.outcome = outcome;
+      say(message ?? messages[outcome], outcome === "denied");
+      loadPastRuns();
+      render();
+    }
+
+    function restore(active) {
+      startRun(active.request_id);
+      for (const { step, status, message } of active.steps) current.steps[step] = { status, message: message ?? undefined };
+      const running = active.steps.filter(({ status }) => status === "running").at(-1);
+      if (running) say(messages[`${running.step}:running`] ?? "");
+      render();
+    }
+
+    const handlers = { progress: showProgress, outcome: showOutcome, frame: showFrame, calendar: offerCalendar };
 
     async function post(button, path) {
       button.disabled = true;
       try {
         const res = await fetch(path, { method: "POST" });
-        if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+        if (res.status === 429) {
+          say(await res.text(), true);
+          button.disabled = false;
+        } else if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
       } catch (err) {
-        ui.message.textContent = `Failed: ${err.message}`;
-      } finally {
+        say(`Failed: ${err.message}`, true);
         button.disabled = false;
       }
     }
 
-    ui.request.addEventListener("click", () => post(ui.request, "/toast"));
-    ui.approve.addEventListener("click", () => post(ui.approve, `/toast/${current.request_id}/approve`));
-    ui.reject.addEventListener("click", () => post(ui.reject, `/toast/${current.request_id}/reject`));
+    ui.request.addEventListener("click", () => post(ui.request, "/brew"));
+    ui.approve.addEventListener("click", () => post(ui.approve, `/brew/${current.request_id}/approve`));
+    ui.reject.addEventListener("click", () => post(ui.reject, `/brew/${current.request_id}/reject`));
 
     owner = (await (await fetch("/viewer")).json()).owner;
     render();
@@ -221,7 +371,7 @@
     await subscribe({ ...token, onMessage: (message) => handlers[message.topic]?.(message.data) });
 
     const active = await (await fetch("/runs/active")).json();
-    if (active && current.request_id === null) show(active);
+    if (active && current.request_id === null) restore(active);
   </script>
 </body>
 </html>
