@@ -135,7 +135,7 @@ If a run fails with `could not find function with ID: roastyyy-hands-alexa-set-d
    uv run python -m roastyyy_hands.camera list
    uv run python -m roastyyy_hands.camera snap          # 5 frames into ./snaps/ to check framing
    ```
-2. The first `snap` triggers macOS's camera prompt. Permission goes to the app that launched the process (Terminal, iTerm, …). Under launchd it has to be granted again.
+2. The first `snap` triggers macOS's camera prompt. Permission goes to the app that launched the process (Terminal, iTerm, …). A launchd process can't get it, so on the coffee-pot Mac `hands/install-launchd.sh` installs a login agent that opens hands in a Terminal window and restarts it if it exits.
 
 One capture records 1280×720 at 30fps, drops the first second while auto-exposure settles, and keeps 5 frames at 4fps (about 80 KB each). It takes about 2s. Concurrency is 1 on the `"camera"` key.
 
