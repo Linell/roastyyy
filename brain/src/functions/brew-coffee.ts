@@ -112,11 +112,6 @@ export const brewCoffee = inngest.createFunction(
     });
     await step.sendEvent("brew-started", brewStarted.create({ request_id }));
     await step.sleep("brewing", "30s");
-    await step.invoke("plug-off", {
-      function: alexaSetDevice,
-      data: { power: "off" },
-      timeout: "3m",
-    });
     await mark("brew", "passed");
     const brewed = { request_id, outcome: "brewed" as const };
     await step.run("record-brewed", () => recordOutcome(brewed));

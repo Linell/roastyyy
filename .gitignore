@@ -17,3 +17,4 @@ hands/snaps/
 .env
 .env.*
 !*.example
+hands/run-hands.command

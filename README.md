@@ -95,8 +95,8 @@ npx inngest-cli@latest dev --no-discovery -u http://localhost:8787/api/inngest
 ```
 
 1. Open http://localhost:8787 and click **Request Coffee**. The page shows "Requested", then "Approval 1 · Human approval" spinning once the 5s debounce ends.
-2. Click **Yes I Want Coffee**. y2 and y3 spin side by side: the Barista consults the Coffee Break while the webcam takes 5 frames for the Drip Detective, and the page shows them. Then the coffee pot (the office lights, for now) turns on, then off after 30 seconds.
-3. The `brew-coffee` trace in http://localhost:8288 shows `approval-y1-human`, the `barista` start and result, `sign-frame-uploads`, `approval-y3-drip-detective`, `take-photo`, `plug-on`, `brew-started`, `brewing`, `plug-off`, plus a `record-<step>-<status>` and `publish-<step>-<status>` pair per step change, `push-awaiting-approval` after y1 starts, and `record-brewed`/`publish-brewed`/`push-brewed` at the end (`record-denied`, `publish-denied` and `push-denied` in `onFailure`). The y2 and y3 spans overlap.
+2. Click **Yes I Want Coffee**. y2 and y3 spin side by side: the Barista consults the Coffee Break while the webcam takes 5 frames for the Drip Detective, and the page shows them. Then the coffee pot turns on and stays on.
+3. The `brew-coffee` trace in http://localhost:8288 shows `approval-y1-human`, the `barista` start and result, `sign-frame-uploads`, `approval-y3-drip-detective`, `take-photo`, `plug-on`, `brew-started`, `brewing`, plus a `record-<step>-<status>` and `publish-<step>-<status>` pair per step change, `push-awaiting-approval` after y1 starts, and `record-brewed`/`publish-brewed`/`push-brewed` at the end (`record-denied`, `publish-denied` and `push-denied` in `onFailure`). The y2 and y3 spans overlap.
 
 **Not Today, Roastyyy** cancels the run. If nobody answers for 10 minutes, the run fails, and the page shows "Approval expired, coffee denied".
 
@@ -106,7 +106,7 @@ If a run fails with `could not find function with ID: roastyyy-hands-alexa-set-d
 
 ## Alexa (hands)
 
-`hands/alexa-set-device` turns Alexa smart-home devices on and off through [alexapy](https://gitlab.com/keatontaylor/alexapy). alexapy is an unofficial API, so Amazon can break it at any time. An unreachable device (unplugged, or offline in the Alexa app) fails right away without retries, and the brew step shows which device. Other Alexa errors retry. `brew-coffee` gives `plug-on` and `plug-off` 3m each, then fails the brew step with "Timed out waiting for invoked function to complete".
+`hands/alexa-set-device` turns Alexa smart-home devices on and off through [alexapy](https://gitlab.com/keatontaylor/alexapy). alexapy is an unofficial API, so Amazon can break it at any time. An unreachable device (unplugged, or offline in the Alexa app) fails right away without retries, and the brew step shows which device. Other Alexa errors retry. `brew-coffee` gives `plug-on` 3m, then fails the brew step with "Timed out waiting for invoked function to complete".
 
 1. Put `ALEXA_EMAIL` in `hands/.env`, then log in once through your browser. Amazon blocks scripted logins, so alexapy proxies a real browser session, which also handles 2FA, captcha, and passkeys. Cookies are saved to `hands/.alexa/`, and the worker reuses them.
    ```sh
@@ -227,5 +227,4 @@ Commit `hands/roastyyy_hands/contracts.py` along with the schema change. `pnpm t
 - **Extra root model.** datamodel-codegen emits a `Contract` root model (a union of all contracts) next to the real models. It's harmless.
 - **Fonts.** Whyte, Whyte Mono, and Circular aren't bundled, so the page falls back to Inter (Google Fonts).
 - **Peer warning on install.** `pnpm install` warns that `@opentelemetry/sdk-trace` wants `@opentelemetry/api` <1.10.0 but finds 1.10.0. It comes from `inngest`'s own dependencies, not from this repo.
-- **Coffee pot stand-in.** `devices.toml` maps `coffee` to the three Office bulbs until the coffee pot plug is connected.
 - **Alexa login expiry.** The worker checks the cookies only at startup. If they expire while it's running, runs fail with a login error until you run `alexa login` again.
