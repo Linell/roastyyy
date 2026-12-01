@@ -9,6 +9,10 @@ export const brewRequested = eventType("roastyyy/brew.requested", {
   schema: brewRequestSchema.extend({ timezone: z.string().optional() }),
 });
 
+export const coffeeWanted = eventType("roastyyy/coffee.wanted", {
+  schema: z.object({}),
+});
+
 export const approvalGranted = eventType("roastyyy/approval.granted", {
   schema: brewRequestSchema,
 });

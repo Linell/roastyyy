@@ -1,5 +1,4 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { brewRequested } from "@roastyyy/contracts";
 import { env } from "cloudflare:workers";
 import { Inngest } from "inngest";
 import { inboxMiddleware } from "inngest/experimental";
@@ -64,9 +63,3 @@ export const brewChannel = realtime.channel({
     },
   },
 });
-
-export async function requestBrew(timezone: string) {
-  const request_id = crypto.randomUUID();
-  await inngest.send(brewRequested.create({ request_id, timezone }));
-  return request_id;
-}

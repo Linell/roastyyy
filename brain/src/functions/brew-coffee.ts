@@ -10,6 +10,7 @@ import { NonRetriableError } from "inngest";
 import { barista } from "../agents/barista.ts";
 import { inngest, brewChannel, type BrewStep } from "../client.ts";
 import { frameUploads } from "../frames.ts";
+import { notifyOwner } from "../push.ts";
 import { recordOutcome, recordStep } from "../runs.ts";
 import { alexaSetDevice, takePhoto } from "../hands.ts";
 
@@ -34,6 +35,9 @@ export const brewCoffee = inngest.createFunction(
         await step.realtime.publish(`publish-${progress.step}-${progress.status}`, brewChannel.progress, progress);
       }
       await step.realtime.publish("publish-denied", brewChannel.outcome, denied);
+      await step.run("push-denied", () =>
+        notifyOwner({ title: "Coffee denied", body: error.message, tag: denied.request_id }),
+      );
     },
   },
   async ({ event, step }) => {
@@ -86,6 +90,9 @@ export const brewCoffee = inngest.createFunction(
     };
 
     await mark("y1", "running");
+    await step.run("push-awaiting-approval", () =>
+      notifyOwner({ title: "☕ Coffee needs your approval", body: "Approval 1: a human has to want this. Tap to approve.", tag: request_id }),
+    );
     const approval = await step.waitForEvent("approval-y1-human", {
       event: approvalGranted,
       timeout: "10m",
@@ -114,5 +121,8 @@ export const brewCoffee = inngest.createFunction(
     const brewed = { request_id, outcome: "brewed" as const };
     await step.run("record-brewed", () => recordOutcome(brewed));
     await step.realtime.publish("publish-brewed", brewChannel.outcome, brewed);
+    await step.run("push-brewed", () =>
+      notifyOwner({ title: "☕ Coffee is ready", body: "Three approvals, one pot. Go get it.", tag: request_id }),
+    );
   },
 );

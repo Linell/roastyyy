@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev"
+    "dev": "wrangler dev",
+    "vapid": "node scripts/vapid.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@block65/webcrypto-web-push": "^2.0.0",
     "@roastyyy/contracts": "workspace:*",
     "hono": "^4.13.22",
     "inngest": "4.26.3-agents.25",

@@ -7,7 +7,8 @@
 <title>Roastyyy</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
@@ -67,6 +68,7 @@
   #request { background: var(--yellow); }
   #approve { background: var(--green); }
   #reject { background: var(--red); }
+  #notify { background: var(--white); }
   [hidden] { display: none !important; }
   #past h2 { font-family: Whyte, Inter, sans-serif; font-weight: 900; font-size: 24px; margin: 0 0 16px; }
   #past ol li { display: grid; gap: 8px; padding: 10px 14px; border: 3px solid var(--ink); border-radius: 12px; }
@@ -80,7 +82,7 @@
   #past .chips .failed { background: var(--ink); color: var(--white); }
   #past .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   #past .thumbs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border: 2px solid var(--ink); border-radius: 4px; }
-  #signin, #connect-calendar { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
+  #signin, #connect-calendar, #install-hint { display: block; margin-top: 24px; text-align: center; color: var(--ink); }
 
   .bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
   .mug-float { position: absolute; top: 0; left: var(--x); width: var(--size); animation: drift var(--dur) linear var(--delay) infinite; }
@@ -181,7 +183,9 @@
       <button id="request" hidden>Request Coffee</button>
       <button id="approve" hidden>Yes I Want Coffee</button>
       <button id="reject" hidden>Not Today, Roastyyy</button>
+      <button id="notify" hidden>Enable Notifications</button>
     </div>
+    <p id="install-hint" class="label" hidden>For notifications on iPhone, tap Share → Add to Home Screen, then open Roastyyy from there.</p>
     <a id="connect-calendar" class="label" hidden>⏰ Connect the Coffee Break's calendar</a>
     <a id="signin" class="label" href="/login" hidden>Owner? Sign in</a>
   </main>
@@ -215,6 +219,8 @@
       request: document.getElementById("request"),
       approve: document.getElementById("approve"),
       reject: document.getElementById("reject"),
+      notify: document.getElementById("notify"),
+      installHint: document.getElementById("install-hint"),
       signin: document.getElementById("signin"),
       connectCalendar: document.getElementById("connect-calendar"),
       message: document.getElementById("message"),
@@ -363,7 +369,52 @@
     ui.approve.addEventListener("click", () => post(ui.approve, `/brew/${current.request_id}/approve`));
     ui.reject.addEventListener("click", () => post(ui.reject, `/brew/${current.request_id}/reject`));
 
-    owner = (await (await fetch("/viewer")).json()).owner;
+    function vapidKey(base64url) {
+      return Uint8Array.from(atob(base64url.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    }
+
+    async function offerNotifications(vapid_public_key) {
+      if (!("PushManager" in window)) {
+        ui.installHint.hidden = navigator.standalone !== false;
+        return;
+      }
+      const registration = await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      const show = () => {
+        ui.notify.textContent = subscription ? "Turn Off Notifications" : "Enable Notifications";
+        ui.notify.disabled = false;
+        ui.notify.hidden = false;
+      };
+      const sync = (method, body) =>
+        fetch("/push/subscribe", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((res) => {
+          if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+        });
+      if (subscription) await sync("POST", subscription);
+      ui.notify.addEventListener("click", async () => {
+        ui.notify.disabled = true;
+        try {
+          if (subscription) {
+            await sync("DELETE", { endpoint: subscription.endpoint });
+            await subscription.unsubscribe();
+            subscription = null;
+          } else {
+            subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidKey(vapid_public_key) });
+            await sync("POST", subscription);
+          }
+        } catch (err) {
+          say(`Notifications failed: ${err.message}`, true);
+        }
+        show();
+      });
+      show();
+    }
+
+    navigator.serviceWorker?.register("/sw.js");
+    const viewer = await (await fetch("/viewer")).json();
+    owner = viewer.owner;
+    if (owner && viewer.vapid_public_key) {
+      offerNotifications(viewer.vapid_public_key).catch((err) => say(`Notifications failed: ${err.message}`, true));
+    }
     render();
     loadPastRuns();
 

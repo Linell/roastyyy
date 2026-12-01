@@ -7,12 +7,15 @@ import { serve } from "inngest/hono";
 import { getSubscriptionToken } from "inngest/realtime";
 import { googleClientSecret } from "./agents/coffee-break.ts";
 import { identify, requireOwner, timezoneOf } from "./auth.ts";
-import { agents, inngest, requestBrew, brewChannel } from "./client.ts";
+import { agents, inngest, brewChannel } from "./client.ts";
 import { isFrameKey, uploadAllowed } from "./frames.ts";
 import { gatherEvidence } from "./functions/gather-evidence.ts";
 import { brewCoffee } from "./functions/brew-coffee.ts";
+import { coffeeOClock } from "./functions/coffee-o-clock.ts";
 import { mcpTokenStore } from "./mcp-token-store.ts";
-import { activeRun, pastRuns, recordOutcome, recordRequested, brewedRecently } from "./runs.ts";
+import { deletePushSubscription, pushSubscriptionSchema, savePushSubscription } from "./push.ts";
+import { activeRun, pastRuns, recordOutcome } from "./runs.ts";
+import { rightNow, tooSoon, wantCoffee } from "./want-coffee.ts";
 
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
@@ -32,7 +35,7 @@ function frameKeyParam(c: Context) {
 
 app.get("/viewer", async (c) => {
   const viewer = await identify(c).catch(() => "signed-out");
-  return c.json({ owner: viewer === "owner" });
+  return c.json({ owner: viewer === "owner", vapid_public_key: env.VAPID_PUBLIC_KEY });
 });
 
 app.get("/login", requireOwner, (c) => c.redirect("/"));
@@ -78,12 +81,8 @@ app.get("/frames/:request_id/:file", async (c) => {
 });
 
 app.post("/brew", requireOwner, async (c) => {
-  if (await brewedRecently(env.BREW_PERIOD)) {
-    return c.text(`The coffee maker is descaling its soul. One brew per ${env.BREW_PERIOD}, come back later.`, 429);
-  }
-  const request_id = await requestBrew(await timezoneOf(c));
-  await recordRequested(request_id);
-  await inngest.realtime.publish(brewChannel.progress, { request_id, step: "request", status: "passed" });
+  const request_id = await wantCoffee(rightNow, await timezoneOf(c));
+  if (!request_id) return c.text(tooSoon(), 429);
   return c.json({ request_id });
 });
 
@@ -102,6 +101,20 @@ app.post("/brew/:request_id/reject", requireOwner, async (c) => {
   }
   await inngest.realtime.publish(brewChannel.outcome, cancelled);
   return c.json({ request_id });
+});
+
+app.post("/push/subscribe", requireOwner, async (c) => {
+  const parsed = pushSubscriptionSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.text("Not a push subscription", 400);
+  await savePushSubscription(parsed.data);
+  return c.body(null, 204);
+});
+
+app.delete("/push/subscribe", requireOwner, async (c) => {
+  const parsed = pushSubscriptionSchema.pick({ endpoint: true }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.text("Not a push subscription", 400);
+  await deletePushSubscription(parsed.data.endpoint);
+  return c.body(null, 204);
 });
 
 const finishCalendarSignIn = mcpCallback({
@@ -125,6 +138,6 @@ app.get("/mcp/callback", requireOwner, async (c) => {
   return new Response(null, { status: 302, headers });
 });
 
-app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [brewCoffee, gatherEvidence,...agents.functions()] }));
+app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [brewCoffee, coffeeOClock, gatherEvidence, ...agents.functions()] }));
 
 export default app;
