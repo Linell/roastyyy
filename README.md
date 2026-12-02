@@ -161,6 +161,7 @@ Commit `hands/roastyyy_hands/contracts.py` along with the schema change. `pnpm t
 
 ## Known issues
 
+- **y3 always passes (demo mode).** `brew-coffee` waves the Drip Detective through, showing its remark if one arrives. In prod the `pot.verdict` never arrived within 1m ("never came back"); root cause not found yet.
 ### Spec divergences
 
 - **Signed tokens dropped.** Approve and reject carry no auth, so links don't carry a signed token. `request_id` isn't a secret. A stale approval only matters while a run is waiting for that same `request_id`.
