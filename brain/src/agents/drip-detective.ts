@@ -20,16 +20,19 @@ const fileVerdict = tool.step({
   run: (verdict) => verdict,
 });
 
-async function frameImages(keys: string[]): Promise<AgentContentBlock[]> {
-  return Promise.all(
-    keys.map(async (key) => {
-      const frame = await env.FRAMES.get(key);
-      if (!frame) throw new Error(`Frame ${key} vanished from R2`);
-      const data = Buffer.from(await frame.arrayBuffer()).toString("base64");
-      return { type: "image", source: { type: "base64", media_type: "image/jpeg", data } };
-    }),
-  );
+const anthropicCanFetchFrames = new URL(env.BRAIN_URL).protocol === "https:";
+
+async function frameImage(key: string): Promise<AgentContentBlock> {
+  if (anthropicCanFetchFrames) {
+    return { type: "image", source: { type: "url", url: new URL(`/frames/${key}`, env.BRAIN_URL).toString() } };
+  }
+  const frame = await env.FRAMES.get(key);
+  if (!frame) throw new Error(`Frame ${key} vanished from R2`);
+  const data = Buffer.from(await frame.arrayBuffer()).toString("base64");
+  return { type: "image", source: { type: "base64", media_type: "image/jpeg", data } };
 }
+
+const frameImages = (keys: string[]) => Promise.all(keys.map(frameImage));
 
 export const dripDetective = agents.agent(
   {
