@@ -10,7 +10,7 @@ const rulingSchema = z.object({
   reason: z.string().max(200).describe("One playful sentence the owner will read."),
 });
 
-export type Ruling = z.infer<typeof rulingSchema>;
+type Ruling = z.infer<typeof rulingSchema>;
 
 const rule = tool({
   description: {

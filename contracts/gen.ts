@@ -1,4 +1,3 @@
-// z.toJSONSchema → contracts.schema.json → datamodel-codegen → Pydantic.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";

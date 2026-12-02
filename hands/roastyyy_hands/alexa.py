@@ -44,8 +44,8 @@ def _new_login() -> AlexaLogin:
     email = os.environ.get("ALEXA_EMAIL")
     if not email:
         raise NotLoggedIn("Set ALEXA_EMAIL in hands/.env")
-    # alexapy silently skips saving cookies if <outputpath>/.storage/ doesn't exist.
-    (COOKIE_DIR / ".storage").mkdir(parents=True, exist_ok=True)
+    alexapy_cookie_storage = COOKIE_DIR / ".storage"
+    alexapy_cookie_storage.mkdir(parents=True, exist_ok=True)
     return AlexaLogin(
         url="amazon.com",
         email=email,

@@ -4,7 +4,7 @@ A coffee pot that needs three approvals before it brews: a silly demo of [Innges
 
 One brew run across both apps. Anyone can watch it and approve it. Someone taps **Request Coffee**, or `coffee-o-clock` asks at 7:00 every morning:
 
-`brew.requested` → y1 human approval → in parallel: y2 🧑‍🍳 the Barista (agent, asks the `coffee-break` agent) and y3 🕵️ the Drip Detective (`drip-detective` agent) (take-photo in hands, 5 frames, batched verdict) → plug on (hands) → `brew.started` → sleep 30s → plug off (hands)
+`brew.requested` → y1 human approval → in parallel: y2 🧑‍🍳 the Barista (agent, asks the `coffee-break` agent) and y3 🕵️ the Drip Detective (`drip-detective` agent) (take-photo in hands, 5 frames, batched verdict) → plug on (hands) → `brew.started` → brew for 30s (the plug stays on)
 
 ```
 contracts/  Zod events via eventType(); gen.ts → contracts.schema.json → Pydantic
@@ -34,7 +34,7 @@ The browser never holds an Inngest key. Routes send events from the Worker.
 
 Progress is per step. Steps are `request`, `y1`, `y2`, `y3` and `brew`, each `pending`, `running`, `passed`, `failed` or `skipped`. `brew-coffee` publishes `{ request_id, step, status, message? }` to the `progress` topic of the `brew` channel. `message` is the Barista's reason for y2, the Drip Detective's `remark` for y3, or the error. The run's end goes to the `outcome` topic as `{ request_id, outcome: brewed | denied | cancelled, message? }`. D1 keeps one `brew_runs` row per run (`status`: `requested`, `running`, then the outcome) and one `brew_run_steps` row per step. Each write runs in its own step, before the publish, so replays don't rewrite old states. When a run ends, `recordOutcome` marks `running` steps `failed` with the reason and `pending` steps `skipped`, so a failure lands on the step that was running: a plug-on error fails `brew`, and a y1 timeout fails `y1`. `onFailure` and the reject route both use it.
 
-On load the page subscribes, then fetches `GET /runs/active` (the newest `running` run and its steps) to restore a run in progress, for example after the calendar sign-in redirect. y2 and y3 sit side by side and spin together. Below the main card, "Past Pots" lists the last 20 finished runs from `GET /runs` (outcome, per-step ✓/✗ chips, message, and frames listed from R2 by `request_id/` prefix). It refreshes when a run finishes. Anyone can see it, same as live progress. `onFailure` publishes the error message, for example "Approval expired, coffee denied" after 10 minutes without approval.
+On load the page subscribes, then fetches `GET /runs/active` (the newest `running` run and its steps) to restore a run in progress, for example after the calendar sign-in redirect. y2 and y3 sit side by side and spin together. Below the main card, "Past Pots" lists the last 20 finished runs from `GET /runs` (outcome, per-step ✓/✗ chips, message, and frames listed from R2 by `request_id/` prefix). It refreshes when a run finishes. Anyone can see it, same as live progress. `onFailure` publishes the error message, for example "Approval expired, brew denied" after 10 minutes without approval.
 
 ### Coffee o'clock
 
@@ -91,7 +91,7 @@ npx inngest-cli@latest dev --no-discovery -u http://localhost:8787/api/inngest
 2. Click **Yes I Want Coffee**. y2 and y3 spin side by side: the Barista consults the Coffee Break while the webcam takes 5 frames for the Drip Detective, and the page shows them. Then the coffee pot turns on and stays on.
 3. The `brew-coffee` trace in http://localhost:8288 shows `approval-y1-human`, the `barista` start and result, `sign-frame-uploads`, `approval-y3-drip-detective`, `take-photo`, `plug-on`, `brew-started`, `brewing`, plus a `record-<step>-<status>` and `publish-<step>-<status>` pair per step change, `push-awaiting-approval` after y1 starts, and `record-brewed`/`publish-brewed`/`push-brewed` at the end (`record-denied`, `publish-denied` and `push-denied` in `onFailure`). The y2 and y3 spans overlap.
 
-**Not Today, Roastyyy** cancels the run. If nobody answers for 10 minutes, the run fails, and the page shows "Approval expired, coffee denied".
+**Not Today, Roastyyy** cancels the run. If nobody answers for 10 minutes, the run fails, and the page shows "Approval expired, brew denied".
 
 If a run fails with `could not find function with ID: roastyyy-hands-alexa-set-device`, hands isn't connected. Start it, then request again.
 
@@ -134,7 +134,7 @@ One capture records 1280×720 at 30fps, drops the first second while auto-exposu
 
 How a frame gets from hands to the page:
 
-1. `brew-coffee` signs 8 upload URLs (`sign-frame-uploads`: HMAC over `PUT <key> <expires>` with `FRAME_SECRET`, valid for 5 minutes) and invokes `take-photo`.
+1. `brew-coffee` signs 5 upload URLs (`sign-frame-uploads`: HMAC over `PUT <key> <expires>` with `FRAME_SECRET`, valid for 5 minutes) and invokes `take-photo`.
 2. Hands PUTs each JPEG to brain. Brain writes it to R2 (`FRAMES` binding; `wrangler dev` emulates R2 locally) and publishes `{ request_id, key, url }` to the `frame` topic.
 3. The page adds each frame to a filmstrip under the steps as it arrives.
 4. Hands sends one `roastyyy/photo.captured { request_id, key }` per frame.
@@ -159,64 +159,28 @@ pnpm gen
 
 Commit `hands/roastyyy_hands/contracts.py` along with the schema change. `pnpm typecheck` runs `tsc` in `brain` and `contracts`.
 
+## Google Calendar (optional)
+
+Join the Google Workspace Developer Preview, enable `calendar-json.googleapis.com` and `calendarmcp.googleapis.com`, add the `calendar.events.readonly` scope to the consent screen (yourself as a test user), and create a Web OAuth client with "Use this client for an AI-powered agent" checked and redirect URIs `http://localhost:8787/mcp/callback` and `<BRAIN_URL>/mcp/callback`. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `MCP_TOKEN_KEY=$(openssl rand -base64 32)` in `.dev.vars`.
+
+## Deploy
+
+1. In `wrangler.jsonc`, change the custom domain (`routes`, `BRAIN_URL`, `VAPID_SUBJECT`) and set `GOOGLE_CLIENT_ID` and `VAPID_PUBLIC_KEY` in `vars`.
+2. `wrangler r2 bucket create roastyyy-frames` and `wrangler d1 create toastyyy-mcp-tokens` (paste its id into `database_id`), then `wrangler d1 migrations apply toastyyy-mcp-tokens --remote`.
+3. Make a prod VAPID pair with `pnpm --filter @roastyyy/brain -s vapid`.
+4. `wrangler secret put` for `FRAME_SECRET`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `MCP_TOKEN_KEY` and `VAPID_PRIVATE_KEY`.
+
+Rotating the VAPID pair breaks every existing subscription: re-enable notifications on each device. Frames are never deleted, so add an R2 lifecycle rule.
+
 ## Known issues
 
-- **y3 always passes (demo mode).** `brew-coffee` waves the Drip Detective through, showing its remark if one arrives. The verdict used to time out in prod because base64 frames pushed the agent's `agent/thread.write` event over Inngest Cloud's 256 KB cap; prod now sends frames as URLs.
-- **Alexa "no response".** `set_light_state` returns no `controlResponses` for every device (lights and the `Second plug` smart plug), on both machines, so plug-on fails and `brew` times out.
-### Spec divergences
-
-- **Signed tokens dropped.** Approve and reject carry no auth, so links don't carry a signed token. `request_id` isn't a secret. A stale approval only matters while a run is waiting for that same `request_id`.
-- **`request_id` is a UUID in the event data**, made by `wantCoffee()`. The spec uses the event ID.
-- **Singleton dropped.** `brew-coffee` has only debounce and throttle, and no keys. Requests made mid-brew queue behind the throttle instead of being dropped. Throttle is global, not per user.
-- **Storage interface dropped.** Push subscriptions go straight to D1 (`push_subscriptions`), with no storage abstraction.
-- **Realtime.** TS SDK v4 has Realtime built in (`inngest/realtime`). It uses only `fetch` and `WebSocket`, so it runs on Workers. Verified with the Dev Server: `step.realtime.publish` from `brew-coffee` and `inngest.realtime.publish` from routes. The page imports `subscribe` from `esm.sh/inngest@4.27.0/realtime`, so the live view depends on esm.sh. Brain runs the labs build (below), whose `inngest/realtime` JS is identical to 4.27.0's, so the page's version is left alone.
-- **Some progress comes from routes, not `brew-coffee`.** `POST /brew` writes the run with `request` passed and the rest `pending`, and publishes it so the page responds during the 5s debounce. `POST /brew/:id/reject` records and publishes `cancelled` (the running step fails, the rest are skipped), because a cancelled run can't publish.
-- **Frame uploads go through brain, not presigned R2 URLs.** Local `wrangler dev` has no S3 API, so brain signs its own `PUT /frames/...` URLs and writes through the R2 binding. Hands never holds bucket keys, and no S3 credentials exist anywhere.
-- **`photo.captured` carries an R2 key, not a public URL.** A vision model can't fetch `localhost`, so the `drip-detective` agent will read the bytes from R2 itself. The batch stays small either way.
-- **`take-photo` is triggered by `roastyyy/photo.requested`.** Python functions need a trigger. Nothing sends that event; brain invokes the function.
-
-### Gaps
-
-- **Labs SDK, patched.** Brain pins `inngest@4.26.3-agents.25` (the `agents` dist-tag) for `inngest/experimental/agents`. `patches/inngest@4.26.3-agents.25.patch` makes it run on Workers: thread state makes its boot ID on first use (workerd forbids `crypto.randomUUID()` at global scope), and `tool.mcp()` and its OAuth send `redirect: "manual"` and refuse any redirect (Workers rejects `redirect: "error"`). Both mirror [inngest-js#1877](https://github.com/inngest/inngest-js/pull/1877). Drop the patch and go back to `latest` once it ships.
-- **`anthropic()` needs an explicit client on Workers.** Without `client`, it imports `@anthropic-ai/sdk` by a variable name, which wrangler doesn't bundle, so the model call fails with `No such module "@anthropic-ai/sdk"`. Pass `client: new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })`.
-- **Real Claude ran y1 → y2 only.** With `ANTHROPIC_API_KEY` from the shell (`CLOUDFLARE_INCLUDE_PROCESS_ENV=true wrangler dev --env-file .dev.vars`; wrangler skips process env when `.dev.vars` is loaded on its own), the Barista started `coffee-break`, the Coffee Break answered `unknown` with a sign-in link sent, and the Barista ruled brew. `drip-detective` has only run against a fake Anthropic server. Sonnet 5.5 rejects forced `toolChoice` (`any`/`tool`), so no agent sets it.
-- **Google sign-in not completed yet.** Brain uses the author's `dash` OAuth client. Credentials and the redirect URI are set up, but nobody has clicked "Connect calendar" and finished the flow, so no real `list_events` call has run.
-- **y2 tested only with scripted models.** The Barista → Coffee Break delegation, `brew: true` (continues to y3) and `brew: false` (roast on the page) ran against a fake Anthropic server. No real Google sign-in, real free/busy answer, or the Barista's 2m no-answer fallback has run.
-- **One `inngest` copy, on purpose.** `contracts` pins the same labs version as brain. Two copies break `instanceof EventType`, and `brew-coffee` fails at `approval-y1-human` with `EventValidationError: Invalid trigger`.
-- **Time zone is fixed.** `POST /brew` puts `America/Los_Angeles` on `brew.requested` as `timezone`. Only the Barista uses it; the Coffee Break still reasons in UTC.
-- **Agent thread functions stay RUNNING** in the Dev Server after an agent finishes. That looks like normal SDK behaviour.
-- **Per-step page not checked in a browser.** The side-by-side y2/y3 rows, spinners, detail lines and Past Pots chips were verified only through `/runs/active`, `/runs` and the Dev Server trace, not rendered.
-- **Parallel `step.run`s show twice in the Dev Server trace.** In the y2/y3 fan-out, each `record-*`, `publish-*`, `sign-frame-uploads` and the Barista's `msg:…:send` appears as two completed spans with the same step ID, queued at the same moment. Every write is an idempotent upsert, publishes set state, and the agent message is deduplicated by its event ID (one `agent/message` stored), so nothing visible doubles. Not yet known whether the step bodies really ran twice or the Dev Server double-reports.
-- **The `0003`, `0004` and `0005` migrations aren't applied remotely yet.** Run `wrangler d1 migrations apply toastyyy-mcp-tokens --remote` before deploying this brain.
-- **Runs from before the `0003` migration have no step rows**, so Past Pots shows them without chips. The migration renames `stage` to `status` and maps `done` to `brewed`.
-- **Calendar sign-in expires hourly.** Google issues refresh tokens only with `access_type=offline`. `tool.mcp()` can't add that parameter, and Google doesn't offer `offline_access`, so tokens can't refresh. Expect "Connect calendar" again after about an hour.
-- **MCP tokens live in D1 (`DB`, table `mcp_oauth`), AES-GCM encrypted** with `MCP_TOKEN_KEY`, a random IV per write, and the row key as AAD. `compareAndSet` decrypts and compares, then runs `UPDATE … WHERE value = <old ciphertext>`, so a concurrent write of the same value counts as a conflict. Rotating `MCP_TOKEN_KEY` makes stored rows unreadable: clear the table and sign in again. Expired pending sign-ins are never deleted.
-- **Calendar time zones.** `list_events` takes local times without an offset. The Coffee Break gets "now" in UTC and asks for a wide window, so free/busy near midnight may be off.
-- **Calendar setup is manual.** Join the Google Workspace Developer Preview, enable `calendar-json.googleapis.com` and `calendarmcp.googleapis.com`, add the `calendar.events.readonly` scope to the consent screen (yourself as a test user), and create a Web OAuth client with "Use this client for an AI-powered agent" checked and redirect URIs `http://localhost:8787/mcp/callback` and `<BRAIN_URL>/mcp/callback`. Locally: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `MCP_TOKEN_KEY=$(openssl rand -base64 32)` in `.dev.vars`, then `npx wrangler d1 migrations apply toastyyy-mcp-tokens --local`.
-- **Second `wrangler dev` syncs as 8787.** `dev.host` in `wrangler.jsonc` makes any `wrangler dev` advertise `localhost:8787`. Pass `--var INNGEST_SERVE_ORIGIN:http://localhost:<port>` when running a second one.
-- **Frames are re-read from R2 on each replay of `drip-detective`.** They're read outside a step, so no frame bytes are saved as step output.
-- **No auth.** Anyone with the URL can request coffee, approve or reject a run, subscribe to pushes, and start the calendar sign-in. The voodoo auth server is permanently down, so it was removed.
-- **Storage keeps the Toastyyy names.** The worker is `roastyyy-brain` on `coffee.example.com`, but the R2 bucket (`roastyyy-frames`) and D1 database (`toastyyy-mcp-tokens`) predate the coffee rename.
-- **Forks must change the domain.** `wrangler.jsonc` hard-codes the author's custom domain (`routes`, `BRAIN_URL`).
-- **Late joiners lose frames and the calendar link.** `/runs/active` restores the steps and approve buttons, but frames and the calendar `connect_url` published before load aren't replayed.
-- **Debounced and throttle-queued requests leave `requested` rows.** Every `POST /brew` writes a `brew_runs` row (plus five step rows), and the debounced-away ones stay at `requested` forever. `/runs` and `/runs/active` skip `requested`, so a reload during the 5s debounce shows nothing until the run reaches y1.
-- **No reconnect.** The subscribe token expires after 60s. That's fine for connecting, but if the WebSocket drops, the page needs a reload.
-- **Debounced requests flash.** Each `POST /brew` publishes `request` passed with its own `request_id`. Only the last one runs.
-- **Brewing sleep is fixed at 3m**, including in dev.
-- **Frames are never deleted.** Add an R2 lifecycle rule (say, 7 days) before deploying.
-- **Deploying needs setup:** `wrangler r2 bucket create roastyyy-frames`, `wrangler d1 create toastyyy-mcp-tokens` (paste its id into `database_id`; the binding is `DB`, the database name predates `brew_runs`), `wrangler d1 migrations apply toastyyy-mcp-tokens --remote`, `wrangler secret put` for `FRAME_SECRET`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `MCP_TOKEN_KEY` and `VAPID_PRIVATE_KEY`, and `GOOGLE_CLIENT_ID` and `VAPID_PUBLIC_KEY` in `wrangler.jsonc` vars. Make a separate prod VAPID pair with `pnpm --filter @roastyyy/brain -s vapid`. Rotating it breaks every existing subscription: re-enable notifications on each device.
-- **Roast path untested end to end.** `drip-detective` returned `pot: false` from a stand-in model and `pot.verdict` went out, but `brew-coffee`'s roast hasn't run against it.
-- **Filmstrip not checked in a browser.** The upload, R2, realtime publish, and 8 `photo.captured` events were verified end to end against the Dev Server; the page rendering wasn't.
-- **Event names are duplicated in Python.** `contracts.py` carries data models only, so `main.py` spells out `roastyyy/device.set`, `roastyyy/photo.requested`, and `roastyyy/photo.captured` by hand. A renamed event in `contracts/index.ts` won't fail anything in hands.
-- **Web Push untested on a real device.** Payload encryption was checked by decrypting a push locally (RFC 8291), and 404/410 cleanup against a stubbed push service. No real APNs, FCM or Mozilla delivery, iOS install, or `notificationclick` has run.
-- **The cron brews every day.** `coffee-o-clock` asks at 7:00 even when nobody's home. Unanswered, it expires after 10 minutes and sends a denied notification.
-- **Approve right after the push can miss.** `push-awaiting-approval` runs before `approval-y1-human` starts waiting. An approval in that gap is lost, same as the page's approve button during `publish-y1-running`.
-- **Not built yet:** the CI check for a stale `contracts.py`, announce-coffee, and scorers.
-
-### Carried over
-
-- **Codegen input mode.** `gen.ts` uses `z.toJSONSchema(..., { io: "input" })`. Output mode adds `additionalProperties: false`, which makes Pydantic reject the `_inngest` key that invoke payloads carry.
-- **Extra root model.** datamodel-codegen emits a `Contract` root model (a union of all contracts) next to the real models. It's harmless.
-- **Fonts.** Whyte, Whyte Mono, and Circular aren't bundled, so the page falls back to Inter (Google Fonts).
-- **Peer warning on install.** `pnpm install` warns that `@opentelemetry/sdk-trace` wants `@opentelemetry/api` <1.10.0 but finds 1.10.0. It comes from `inngest`'s own dependencies, not from this repo.
-- **Alexa login expiry.** The worker checks the cookies only at startup. If they expire while it's running, runs fail with a login error until you run `alexa login` again.
+- **y3 always passes (demo mode).** `brew-coffee` waves the Drip Detective through, showing its remark if one arrives.
+- **Alexa is unofficial and flaky.** alexapy can break whenever Amazon changes something, and `set_light_state` sometimes returns no response, so plug-on fails and `brew` times out. Cookies are checked only at startup; if they expire, run `alexa login` again.
+- **Google Calendar access is flaky.** Expect to reconnect the calendar now and then.
+- **No auth.** Anyone with the URL can request coffee, approve or reject a run, subscribe to pushes, and start the calendar sign-in.
+- **Labs SDK, patched.** Brain pins `inngest@4.26.3-agents.25` for `inngest/experimental/agents`, and `patches/` makes it run on Workers (mirrors [inngest-js#1877](https://github.com/inngest/inngest-js/pull/1877)). `contracts` pins the same version: two `inngest` copies break `instanceof EventType`.
+- **`anthropic()` needs an explicit client on Workers**, or wrangler doesn't bundle `@anthropic-ai/sdk`.
+- **Event names are duplicated in Python.** `main.py` spells out the event names by hand, so renaming one in `contracts/index.ts` won't fail anything in hands.
+- **Time zone is fixed** to `America/Los_Angeles`, and the Coffee Break reasons in UTC.
+- **The page doesn't reconnect** if the WebSocket drops, and a page opened mid-run misses frames published before it loaded.
+- **Storage keeps the old Toastyyy names** (`toastyyy-mcp-tokens`, and the `toast_*` migrations).

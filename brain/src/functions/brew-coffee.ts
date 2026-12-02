@@ -11,8 +11,8 @@ import { barista } from "../agents/barista.ts";
 import { inngest, brewChannel, type BrewStep } from "../client.ts";
 import { frameUploads } from "../frames.ts";
 import { notifyOwner } from "../push.ts";
-import { recordOutcome, recordStep } from "../runs.ts";
 import { alexaSetDevice, takePhoto } from "../hands.ts";
+import { recordOutcome, recordStep } from "../runs.ts";
 
 const sameRequest = "async.data.request_id == event.data.request_id";
 
@@ -90,7 +90,7 @@ export const brewCoffee = inngest.createFunction(
     if (!approval) throw new NonRetriableError("Approval expired, brew denied");
     await mark("y1", "passed");
 
-    const failures = (await Promise.all([askBarista(),inspectPot()])).filter((reason) => reason !== null);
+    const failures = (await Promise.all([askBarista(), inspectPot()])).filter((reason) => reason !== null);
     if (failures.length > 0) throw new NonRetriableError(failures.join(" "));
 
     await mark("brew", "running");

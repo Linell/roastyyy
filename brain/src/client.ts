@@ -23,8 +23,6 @@ export type BrewStep = z.infer<typeof brewStepSchema>;
 
 const stepStatusSchema = z.enum(["pending", "running", "passed", "failed", "skipped"]);
 
-export type StepStatus = z.infer<typeof stepStatusSchema>;
-
 const brewProgressSchema = z.object({
   request_id: z.uuid(),
   step: brewStepSchema,

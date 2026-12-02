@@ -14,7 +14,7 @@ const availabilitySchema = z.object({
   reason: z.string().max(200),
 });
 
-export type Availability = z.infer<typeof availabilitySchema>;
+type Availability = z.infer<typeof availabilitySchema>;
 
 const gcal = tool.mcp({
   id: "google-calendar",
