@@ -2,43 +2,52 @@
 
 A coffee pot that needs three approvals before it brews: a silly demo of [Inngest](https://www.inngest.com) workflows, split between a Cloudflare Worker (brain) and a Python worker on the machine next to the coffee pot (hands). MIT licensed.
 
-One brew run across both apps. Anyone can watch it and approve it. Someone taps **Request Coffee**, or `coffee-o-clock` asks at 7:00 every morning:
+One brew run across both apps. Someone taps **Request Coffee**, or `coffee-o-clock` asks at 7:00 every morning:
 
-`brew.requested` → y1 human approval → in parallel: y2 🧑‍🍳 the Barista (agent, asks the `coffee-break` agent) and y3 🕵️ the Drip Detective (`drip-detective` agent) (take-photo in hands, 5 frames, batched verdict) → plug on (hands) → `brew.started` → brew for 30s (the plug stays on)
+`brew.requested` → y1 human approval → in parallel: y2 🧑‍🍳 the Barista (agent, asks the `coffee-break` agent) and y3 🕵️ the Drip Detective (`drip-detective` agent) (take-photo in hands, 5 frames, batched verdict) → plug on (hands) → `brew.started`, which fans out to `brew-timer` (brew for 30 minutes → plug off (hands) → `brew.finished`) and `announce-brewing` (a "Brewing" push)
 
 ```
 contracts/  Zod events via eventType(); gen.ts → contracts.schema.json → Pydantic
-brain/      Hono on Workers: brew-coffee, coffee-o-clock, live view (Inngest Realtime), Web Push, PWA in public/
+brain/      Hono on Workers: brew-coffee, brew-timer, announce-brewing, coffee-o-clock, live view (Inngest Realtime), Web Push, PWA in public/
 hands/      uv project, Connect worker (app id roastyyy-hands): alexa-set-device, take-photo
 ```
 
 ## Brain
 
-| Route | Who | Does |
-|---|---|---|
-| `GET /` | anyone | PWA shell (`public/`), live progress for the current run |
-| `GET /viewer` | anyone | `{ vapid_public_key }` |
-| `GET /realtime/token` | anyone | subscribe-only Realtime token for the `brew` channel |
-| `GET /frames/:request_id/:n.jpg` | anyone | one webcam frame from R2 |
-| `PUT /frames/:request_id/:n.jpg` | signed URL | hands uploads a frame; brain stores it in R2 and publishes it to the `frame` topic |
-| `GET /mcp/callback` | anyone | finishes the Google Calendar sign-in for `coffee-break`, then back to `/` |
-| `POST /brew` | anyone | `wantCoffee()` records the request and sends `brew.requested` |
-| `POST /brew/:request_id/approve` | anyone | sends `approval.granted` |
-| `POST /brew/:request_id/reject` | anyone | sends `approval.rejected`, which cancels the run |
-| `POST /push/subscribe` | anyone | stores a `PushSubscription` (`subscription.toJSON()`) in D1 |
-| `DELETE /push/subscribe` | anyone | `{ endpoint }` removes that subscription |
+| Route | Does |
+|---|---|
+| `GET /` | PWA shell (`public/`), live progress for the current run |
+| `GET /viewer` | `{ vapid_public_key }` |
+| `GET /realtime/token` | subscribe-only Realtime token for the `brew` channel |
+| `GET /frames/:request_id/:n.jpg` | one webcam frame from R2 |
+| `PUT /frames/:request_id/:n.jpg` | hands uploads a frame with a signed URL; brain stores it in R2 and publishes it to the `frame` topic |
+| `GET /mcp/callback` | finishes the Google Calendar sign-in for `coffee-break`, then back to `/` |
+| `POST /brew` | makes a `request_id`, sends `brew.requested` and returns `{ request_id }` |
+| `POST /brew/:request_id/approve` | sends `approval.granted` |
+| `POST /brew/:request_id/reject` | sends `approval.rejected`, which cancels the run; during the brew, `brew-timer` still turns the plug off |
+| `POST /push/subscribe` | stores a `PushSubscription` (`subscription.toJSON()`) in D1 |
+| `DELETE /push/subscribe` | `{ endpoint }` removes that subscription |
 
 The browser never holds an Inngest key. Routes send events from the Worker.
 
-`brew-coffee` is debounced 5s (2m timeout). `POST /brew` and `coffee-o-clock` share `wantCoffee()` in `brain/src/want-coffee.ts`. The route runs it directly; the function runs each piece as a step. `POST /brew` returns 429 while a brew from the last `BREW_PERIOD` (`8h` in prod, `1m` in `.dev.vars`) is requested, running or brewed. After y1, it runs the y2 and y3 branches with `Promise.all`. Each branch returns its failure reason instead of throwing, so the Drip Detective finishes even when the Barista says no. Once both settle, any failure denies the brew, and the denial lists every reason (no free time *and* no pot gets both roasts).
+`brew-coffee` is debounced 5s (2m timeout), so a double tap, or two people tapping at once, starts one run: the last request wins. It is also a singleton in `skip` mode: while a run is in progress (including the 30-minute brew, when it waits for `brew.finished`), new requests are skipped, so two pots never overlap. Concurrency wouldn't do this, because sleeping and waiting runs don't hold a concurrency slot. The y1 human approval gates every brew, so there's no other rate limit. The run writes its own `brew_runs` row (`record-requested`) and publishes the `request` step, so debounced and skipped requests leave nothing in D1. The page that tapped marks `request` passed from the `POST /brew` response right away; other pages see it when the run starts. After y1, it runs the y2 and y3 branches with `Promise.all`. Each branch returns its failure reason instead of throwing, so the Drip Detective finishes even when the Barista says no. Once both settle, any failure denies the brew, and the denial lists every reason (no free time *and* no pot gets both roasts).
 
-Progress is per step. Steps are `request`, `y1`, `y2`, `y3` and `brew`, each `pending`, `running`, `passed`, `failed` or `skipped`. `brew-coffee` publishes `{ request_id, step, status, message? }` to the `progress` topic of the `brew` channel. `message` is the Barista's reason for y2, the Drip Detective's `remark` for y3, or the error. The run's end goes to the `outcome` topic as `{ request_id, outcome: brewed | denied | cancelled, message? }`. D1 keeps one `brew_runs` row per run (`status`: `requested`, `running`, then the outcome) and one `brew_run_steps` row per step. Each write runs in its own step, before the publish, so replays don't rewrite old states. When a run ends, `recordOutcome` marks `running` steps `failed` with the reason and `pending` steps `skipped`, so a failure lands on the step that was running: a plug-on error fails `brew`, and a y1 timeout fails `y1`. `onFailure` and the reject route both use it.
+Progress is per step. Steps are `request`, `y1`, `y2`, `y3` and `brew`, each `pending`, `running`, `passed`, `failed` or `skipped`. `brew-coffee` publishes `{ request_id, step, status, message? }` to the `progress` topic of the `brew` channel. `message` is the Barista's reason for y2, the Drip Detective's `remark` for y3, or the error. The run's end goes to the `outcome` topic as `{ request_id, outcome: brewed | denied | cancelled, message? }`. D1 keeps one `brew_runs` row per run (`status`: `requested`, `running`, then the outcome) and one `brew_run_steps` row per step. Each write runs in its own step, before the publish, so replays don't rewrite old states. When a run ends, `recordOutcome` marks `running` steps `failed` with the reason and `pending` steps `skipped`, so a failure lands on the step that was running: a plug-on error or a `brew-finished` timeout fails `brew`, and a y1 timeout fails `y1`. `onFailure` and the reject route both use it.
 
-On load the page subscribes, then fetches `GET /runs/active` (the newest `running` run and its steps) to restore a run in progress, for example after the calendar sign-in redirect. y2 and y3 sit side by side and spin together. Below the main card, "Past Pots" lists the last 20 finished runs from `GET /runs` (outcome, per-step ✓/✗ chips, message, and frames listed from R2 by `request_id/` prefix). It refreshes when a run finishes. Anyone can see it, same as live progress. `onFailure` publishes the error message, for example "Approval expired, brew denied" after 10 minutes without approval.
+On load the page subscribes, then fetches `GET /runs/active` (the newest `running` run and its steps) to restore a run in progress, for example after the calendar sign-in redirect. y2 and y3 sit side by side and spin together. Below the main card, "Past Pots" lists the last 20 finished runs from `GET /runs` (outcome, per-step ✓/✗ chips, message, and frames listed from R2 by `request_id/` prefix). It refreshes when a run finishes. `onFailure` publishes the error message, for example "Approval expired, brew denied" after 10 minutes without approval.
+
+### Brewing (fan-out)
+
+After plug-on, `brew-coffee` sends `brew.started` and waits up to 1 hour for `brew.finished` with the same `request_id`. Two functions trigger on `brew.started`:
+
+- `brew-timer` sleeps 30 minutes (`brewing`), invokes `plug-off`, and sends `brew.finished`. It has no `cancelOn`, so a reject mid-brew cancels `brew-coffee` but the plug still turns off.
+- `announce-brewing` pushes "Brewing, ready around HH:MM" (`push-brewing`), from the event's `ts` plus 30 minutes in `America/Los_Angeles`.
+
+When `brew.finished` arrives, `brew-coffee` marks `brew` passed and publishes "brewed". A cancelled run never does. If `plug-off` fails, `brew-timer` fails and never sends `brew.finished`, so `brew-coffee` times out with "The plug never confirmed off. Check it by hand."
 
 ### Coffee o'clock
 
-`coffee-o-clock` has two triggers: cron `TZ=America/Los_Angeles 0 7 * * *` and the `roastyyy/coffee.wanted` event (for demos). It runs `check-brewed-recently` and returns `{ skipped }` if a brew from the last `BREW_PERIOD` exists. Otherwise it runs `record-requested` (makes the `request_id` and writes the run), `publish-request-passed`, and `brew-requested` (`step.sendEvent`). The run still waits 10 minutes for the owner's approval, so the push notification is what makes the 7:00 brew usable. Try it:
+`coffee-o-clock` has two triggers: cron `TZ=America/Los_Angeles 0 7 * * *` and the `roastyyy/coffee.wanted` event (for demos). It runs `new-request-id` and `brew-requested` (`step.sendEvent`). If a brew is already in progress, the singleton skips the new `brew-coffee` run. The run still waits 10 minutes for the owner's approval, so the push notification is what makes the 7:00 brew usable. Try it:
 
 ```sh
 curl -X POST localhost:8288/e/test -H 'content-type: application/json' \
@@ -54,7 +63,7 @@ curl -X POST localhost:8288/e/test -H 'content-type: application/json' \
 
 Tap **Enable Notifications** (the browser asks for permission on that tap), and the page posts the subscription to `POST /push/subscribe`. The button then reads **Turn Off Notifications**. On each load the page re-posts its subscription.
 
-`brew-coffee` sends three notifications, each in its own step: `push-awaiting-approval` when y1 starts, `push-brewed` at the end, and `push-denied` (with the reason) in `onFailure`. Tapping one opens or focuses the app at `/`, which restores the current run so you can approve. A cancelled run sends nothing, because someone cancelled it. `notifyOwner()` in `brain/src/push.ts` never throws: it returns `{ sent, gone, failed }` as the step output and logs failures, so a broken push can't retry or stall a run. A 404 or 410 from the push service deletes that subscription.
+There are four notifications, each in its own step: `brew-coffee` sends `push-awaiting-approval` when y1 starts, `push-brewed` at the end, and `push-denied` (with the reason) in `onFailure`; `announce-brewing` sends `push-brewing` when the brew starts. All use `tag: request_id`, so on most platforms each replaces the last. Tapping one opens or focuses the app at `/`, which restores the current run so you can approve. A cancelled run sends nothing, because someone cancelled it. `notifyOwner()` in `brain/src/push.ts` never throws: it returns `{ sent, gone, failed }` as the step output and logs failures, so a broken push can't retry or stall a run. A 404 or 410 from the push service deletes that subscription.
 
 Pushes are built with [`@block65/webcrypto-web-push`](https://github.com/block65/webcrypto-web-push): WebCrypto only, so it runs on Workers, and it encrypts with `aes128gcm` (RFC 8291) and signs with the `vapid` scheme (RFC 8292), which Apple requires. VAPID: `VAPID_PUBLIC_KEY` (var), `VAPID_PRIVATE_KEY` (secret), `VAPID_SUBJECT` (var, `https://coffee.example.com`; Apple rejects `localhost` subjects, so dev uses it too). Subscriptions live in D1 table `push_subscriptions` (migration `0005`).
 
@@ -87,9 +96,9 @@ npx inngest-cli@latest dev --no-discovery -u http://localhost:8787/api/inngest
 (cd hands && uv run python -m roastyyy_hands.main)    # Connect worker
 ```
 
-1. Open http://localhost:8787 and click **Request Coffee**. The page shows "Requested", then "Approval 1 · Human approval" spinning once the 5s debounce ends.
-2. Click **Yes I Want Coffee**. y2 and y3 spin side by side: the Barista consults the Coffee Break while the webcam takes 5 frames for the Drip Detective, and the page shows them. Then the coffee pot turns on and stays on.
-3. The `brew-coffee` trace in http://localhost:8288 shows `approval-y1-human`, the `barista` start and result, `sign-frame-uploads`, `approval-y3-drip-detective`, `take-photo`, `plug-on`, `brew-started`, `brewing`, plus a `record-<step>-<status>` and `publish-<step>-<status>` pair per step change, `push-awaiting-approval` after y1 starts, and `record-brewed`/`publish-brewed`/`push-brewed` at the end (`record-denied`, `publish-denied` and `push-denied` in `onFailure`). The y2 and y3 spans overlap.
+1. Open <http://localhost:8787> and click **Request Coffee**. The page shows "Requested", then "Approval 1 · Human approval" spinning once the 5s debounce ends.
+2. Click **Yes I Want Coffee**. y2 and y3 spin side by side: the Barista consults the Coffee Break while the webcam takes 5 frames for the Drip Detective, and the page shows them. Then the coffee pot turns on, a "Brewing" push says when it'll be ready, and 30 minutes later it turns off. `brew` passes once the plug is off, and the page shows "Coffee is ready".
+3. The `brew-coffee` trace in <http://localhost:8288> shows `record-requested`, `publish-request-passed`, `approval-y1-human`, the `barista` start and result, `sign-frame-uploads`, `approval-y3-drip-detective`, `take-photo`, `plug-on`, `brew-started`, the `brew-finished` wait, plus a `record-<step>-<status>` and `publish-<step>-<status>` pair per step change, `push-awaiting-approval` after y1 starts, and `record-brewed`/`publish-brewed`/`push-brewed` at the end (`record-denied`, `publish-denied` and `push-denied` in `onFailure`). The y2 and y3 spans overlap. The one `brew.started` event shows two runs: `brew-timer` (`brewing`, `plug-off`, `brew-finished`) and `announce-brewing` (`push-brewing`).
 
 **Not Today, Roastyyy** cancels the run. If nobody answers for 10 minutes, the run fails, and the page shows "Approval expired, brew denied".
 
@@ -99,22 +108,26 @@ If a run fails with `could not find function with ID: roastyyy-hands-alexa-set-d
 
 ## Alexa (hands)
 
-`hands/alexa-set-device` turns Alexa smart-home devices on and off through [alexapy](https://gitlab.com/keatontaylor/alexapy). alexapy is an unofficial API, so Amazon can break it at any time. An unreachable device (unplugged, or offline in the Alexa app) fails right away without retries, and the brew step shows which device. Other Alexa errors retry. `brew-coffee` gives `plug-on` 3m, then fails the brew step with "Timed out waiting for invoked function to complete".
+`hands/alexa-set-device` turns Alexa smart-home devices on and off through [alexapy](https://gitlab.com/keatontaylor/alexapy). alexapy is an unofficial API, so Amazon can break it at any time. An unreachable device (unplugged, or offline in the Alexa app) fails right away without retries, and the brew step shows which device. Other Alexa errors retry. `brew-coffee` gives `plug-on` 3m, then fails the brew step with "Timed out waiting for invoked function to complete". `plug-off` lives in `brew-timer`, also with 3m; if it fails, `brew-coffee` fails the brew step when its `brew-finished` wait times out.
 
 1. Put `ALEXA_EMAIL` in `hands/.env`, then log in once through your browser. Amazon blocks scripted logins, so alexapy proxies a real browser session, which also handles 2FA, captcha, and passkeys. Cookies are saved to `hands/.alexa/`, and the worker reuses them.
+
    ```sh
    cd hands
    uv run python -m roastyyy_hands.alexa login
    uv run python -m roastyyy_hands.alexa list           # your Alexa device names
    ```
+
 2. Map `coffee` to your coffee pot plug's Alexa name in `hands/devices.toml`. It takes one name or a list.
 3. Try it without Inngest: `uv run python -m roastyyy_hands.alexa on coffee`. Plugs work too, even though alexapy's only power call is `set_light_state`.
 4. Try it through Inngest. Start the Dev Server and the worker (brain isn't needed), then send an event:
+
    ```sh
    curl -X POST localhost:8288/e/test -H 'content-type: application/json' \
      -d '{"name":"roastyyy/device.set","data":{"power":"on"}}'
    ```
-   You can also send it from the Dev Server UI. `brew-coffee` invokes the same function with `step.invoke`.
+
+   You can also send it from the Dev Server UI. `brew-coffee` (plug on) and `brew-timer` (plug off) invoke the same function with `step.invoke`.
 
 `alexa-set-device` has concurrency 1 on the `"alexa"` key (env scope), so commands run one at a time. Sending and confirming happen inside one `set-power` step because concurrency limits running steps, not runs: a separate confirm step would let another command run in between.
 
@@ -123,11 +136,13 @@ If a run fails with `could not find function with ID: roastyyy-hands-alexa-set-d
 `hands/take-photo` grabs frames with `ffmpeg` (AVFoundation) and uploads each one to a signed URL that brain made. Install ffmpeg on the hands machine with `brew install ffmpeg`.
 
 1. Pick the camera that faces the coffee pot and put its name in `CAMERA_NAME` in `hands/.env`. Use the name, not an index: Continuity Camera puts an iPhone in the list, and indexes shift.
+
    ```sh
    cd hands
    uv run python -m roastyyy_hands.camera list
    uv run python -m roastyyy_hands.camera snap          # 5 frames into ./snaps/ to check framing
    ```
+
 2. The first `snap` triggers macOS's camera prompt. Permission goes to the app that launched the process (Terminal, iTerm, …). A launchd process can't get it, so on the coffee-pot Mac `hands/install-launchd.sh` installs a login agent that opens hands in a Terminal window and restarts it if it exits.
 
 One capture records 1280×720 at 30fps, drops the first second while auto-exposure settles, and keeps 5 frames at 4fps (about 80 KB each). It takes about 2s. Concurrency is 1 on the `"camera"` key.
@@ -143,13 +158,13 @@ How a frame gets from hands to the page:
 
 `gather-pot-evidence` batches `photo.captured` (max 5, the Inngest Cloud cap; 10s timeout, keyed on `request_id`), so one run sees all 5 frames. It asks the `drip-detective` agent with `dripDetective.start({ request_id, keys }).result()`. The agent reads the JPEGs from R2, hands them to the model as image blocks, and the model answers through a `file_verdict` tool, so the result is typed `{ pot, water, remark }`: `pot` is a coffee pot seated on the warming plate, `water` is water in the reservoir. A person facing the camera counts as development (a laptop webcam): the Drip Detective says so in `remark` and rules both true. `gather-pot-evidence` then sends `roastyyy/pot.verdict { request_id, pot, water, remark, frames }`.
 
-`brew-coffee` starts the `approval-y3-drip-detective` wait (1m timeout) in parallel with the `take-photo` invoke, because a wait only catches events sent after it starts. No verdict, no pot, or no water fails y3 with the Drip Detective's remark and adds a roast to the denial, which `onFailure` shows on the page.
+`brew-coffee` starts the `approval-y3-drip-detective` wait (1m timeout) in parallel with the `take-photo` invoke, because a wait only catches events sent after it starts. y3 shows the Drip Detective's remark (or the camera error, or a note that it ran late) and always passes for now; see Known issues.
 
 ## The Barista (y2) 🧑‍🍳
 
 `barista` is an agent that answers "should we brew coffee rn?". After y1, `brew-coffee` marks y2 `running` and calls `barista.start({ request_id, timezone }).result()`, in parallel with y3. The Barista has `discovery: { agents: [coffeeBreak] }`, so its model sees only `coffee-break`. It starts the Coffee Break with `start_agent`, ends its turn with `wait`, and reads the Coffee Break's answer from the `agent/finished` message in its inbox. It weighs that and the time of day (from the trigger's `ts`, so replays agree) and files `{ brew, reason }` with its `rule` tool. `brew: false` fails y2 with the reason, and the denial includes it. If the agent itself fails, y2 fails with its error. An unconnected calendar (`unknown`) doesn't block the brew.
 
-`coffee-break` ⏰ checks whether there's time for coffee. It reads Google Calendar through Google's remote MCP server (`list_events` only, scope `calendar.events.readonly`) and answers `{ status: free | busy | unknown, busy_until?, reason }`. When it has no token, `onNeedsAuthorization` sends the owner a "Connect the Coffee Break's calendar" link on the page; the model never sees it.
+`coffee-break` ⏰ checks whether there's actually time for coffee. It reads Google Calendar through Google's remote MCP server (`list_events` only, scope `calendar.events.readonly`) and answers `{ status: free | busy | unknown, busy_until?, reason }`. When it has no token, `onNeedsAuthorization` sends the owner a "Connect the Coffee Break's calendar" link on the page; the model never sees it.
 
 ## Regenerate contracts
 
@@ -174,13 +189,6 @@ Rotating the VAPID pair breaks every existing subscription: re-enable notificati
 
 ## Known issues
 
-- **y3 always passes (demo mode).** `brew-coffee` waves the Drip Detective through, showing its remark if one arrives.
-- **Alexa is unofficial and flaky.** alexapy can break whenever Amazon changes something, and `set_light_state` sometimes returns no response, so plug-on fails and `brew` times out. Cookies are checked only at startup; if they expire, run `alexa login` again.
-- **Google Calendar access is flaky.** Expect to reconnect the calendar now and then.
-- **No auth.** Anyone with the URL can request coffee, approve or reject a run, subscribe to pushes, and start the calendar sign-in.
-- **Labs SDK, patched.** Brain pins `inngest@4.26.3-agents.25` for `inngest/experimental/agents`, and `patches/` makes it run on Workers (mirrors [inngest-js#1877](https://github.com/inngest/inngest-js/pull/1877)). `contracts` pins the same version: two `inngest` copies break `instanceof EventType`.
-- **`anthropic()` needs an explicit client on Workers**, or wrangler doesn't bundle `@anthropic-ai/sdk`.
-- **Event names are duplicated in Python.** `main.py` spells out the event names by hand, so renaming one in `contracts/index.ts` won't fail anything in hands.
-- **Time zone is fixed** to `America/Los_Angeles`, and the Coffee Break reasons in UTC.
-- **The page doesn't reconnect** if the WebSocket drops, and a page opened mid-run misses frames published before it loaded.
-- **Storage keeps the old Toastyyy names** (`toastyyy-mcp-tokens`, and the `toast_*` migrations).
+- **Alexa is unofficial and flaky.** alexapy can break whenever Amazon changes something, and `set_light_state` sometimes returns no response, so plug-on fails and `brew` times out.
+- **Event names are duplicated in Python.** `main.py` spells out the event names by hand, so renaming one in `contracts/index.ts` won't fail anything in hands. It'd be better to do something to generate those events to keep them consistent.
+- **Storage keeps the old Toastyyy names** (`toastyyy-mcp-tokens`, and the `toast_*` migrations). This was supposed to be a toaster but lo and behold the button on the toaster won't stay down unless it's already got power... at which point it's already toasting the bread. So the project did a pivot to coffee which is inarguably more important anyway.
