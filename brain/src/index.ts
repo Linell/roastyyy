@@ -9,7 +9,9 @@ import { googleClientSecret } from "./agents/coffee-break.ts";
 import { agents, inngest, brewChannel } from "./client.ts";
 import { isFrameKey, uploadAllowed } from "./frames.ts";
 import { gatherEvidence } from "./functions/gather-evidence.ts";
+import { announceBrewing } from "./functions/announce-brewing.ts";
 import { brewCoffee } from "./functions/brew-coffee.ts";
+import { brewTimer } from "./functions/brew-timer.ts";
 import { coffeeOClock } from "./functions/coffee-o-clock.ts";
 import { mcpTokenStore } from "./mcp-token-store.ts";
 import { deletePushSubscription, pushSubscriptionSchema, savePushSubscription } from "./push.ts";
@@ -130,6 +132,6 @@ app.get("/mcp/callback", async (c) => {
   return new Response(null, { status: 302, headers });
 });
 
-app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [brewCoffee, coffeeOClock, gatherEvidence, ...agents.functions()] }));
+app.on(["GET", "PUT", "POST"], "/api/inngest", serve({ client: inngest, functions: [brewCoffee, brewTimer, announceBrewing, coffeeOClock, gatherEvidence, ...agents.functions()] }));
 
 export default app;

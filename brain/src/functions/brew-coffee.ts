@@ -5,6 +5,7 @@ import {
   defaultTimezone,
   brewRequested,
   brewStarted,
+  brewFinished,
 } from "@roastyyy/contracts";
 import { NonRetriableError } from "inngest";
 import { barista } from "../agents/barista.ts";
@@ -104,13 +105,18 @@ export const brewCoffee = inngest.createFunction(
       timeout: "3m",
     });
     await step.sendEvent("brew-started", brewStarted.create({ request_id }));
-    await step.sleep("brewing", "30s");
+    const finished = await step.waitForEvent("brew-finished", {
+      event: brewFinished,
+      timeout: "1h",
+      if: sameRequest,
+    });
+    if (!finished) throw new NonRetriableError("The plug never confirmed off. Check it by hand.");
     await mark("brew", "passed");
     const brewed = { request_id, outcome: "brewed" as const };
     await step.run("record-brewed", () => recordOutcome(brewed));
     await step.realtime.publish("publish-brewed", brewChannel.outcome, brewed);
     await step.run("push-brewed", () =>
-      notifyOwner({ title: "☕ Coffee is ready", body: "Three approvals, one pot. Go get it.", tag: request_id }),
+      notifyOwner({ title: "☕ Coffee is ready", body: "Three approvals, one pot, plug off. Go get it.", tag: request_id }),
     );
   },
 );

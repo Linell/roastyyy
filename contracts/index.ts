@@ -25,6 +25,10 @@ export const brewStarted = eventType("roastyyy/brew.started", {
   schema: brewRequestSchema,
 });
 
+export const brewFinished = eventType("roastyyy/brew.finished", {
+  schema: brewRequestSchema,
+});
+
 const powerSchema = z.enum(["on", "off"]);
 
 export const alexaSetDeviceInputSchema = z.object({
