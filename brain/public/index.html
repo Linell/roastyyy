@@ -351,17 +351,18 @@
       button.disabled = true;
       try {
         const res = await fetch(path, { method: "POST" });
-        if (res.status === 429) {
-          say(await res.text(), true);
-          button.disabled = false;
-        } else if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+        if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+        return await res.json();
       } catch (err) {
         say(`Failed: ${err.message}`, true);
         button.disabled = false;
       }
     }
 
-    ui.request.addEventListener("click", () => post(ui.request, "/brew"));
+    ui.request.addEventListener("click", async () => {
+      const requested = await post(ui.request, "/brew");
+      if (requested) showProgress({ request_id: requested.request_id, step: "request", status: "passed" });
+    });
     ui.approve.addEventListener("click", () => post(ui.approve, `/brew/${current.request_id}/approve`));
     ui.reject.addEventListener("click", () => post(ui.reject, `/brew/${current.request_id}/reject`));
 

@@ -1,4 +1,4 @@
-import { approvalGranted, approvalRejected, brewRequestSchema, defaultTimezone } from "@roastyyy/contracts";
+import { approvalGranted, approvalRejected, brewRequested, brewRequestSchema, defaultTimezone } from "@roastyyy/contracts";
 import { env } from "cloudflare:workers";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -14,7 +14,6 @@ import { coffeeOClock } from "./functions/coffee-o-clock.ts";
 import { mcpTokenStore } from "./mcp-token-store.ts";
 import { deletePushSubscription, pushSubscriptionSchema, savePushSubscription } from "./push.ts";
 import { activeRun, pastRuns, recordOutcome } from "./runs.ts";
-import { rightNow, tooSoon, wantCoffee } from "./want-coffee.ts";
 
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
@@ -74,8 +73,8 @@ app.get("/frames/:request_id/:file", async (c) => {
 });
 
 app.post("/brew", async (c) => {
-  const request_id = await wantCoffee(rightNow, defaultTimezone);
-  if (!request_id) return c.text(tooSoon(), 429);
+  const request_id = crypto.randomUUID();
+  await inngest.send(brewRequested.create({ request_id, timezone: defaultTimezone }));
   return c.json({ request_id });
 });
 

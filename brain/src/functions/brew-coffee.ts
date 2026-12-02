@@ -12,7 +12,7 @@ import { inngest, brewChannel, type BrewStep } from "../client.ts";
 import { frameUploads } from "../frames.ts";
 import { notifyOwner } from "../push.ts";
 import { alexaSetDevice, takePhoto } from "../hands.ts";
-import { recordOutcome, recordStep } from "../runs.ts";
+import { recordOutcome, recordRequested, recordStep } from "../runs.ts";
 
 const sameRequest = "async.data.request_id == event.data.request_id";
 
@@ -21,6 +21,7 @@ export const brewCoffee = inngest.createFunction(
     id: "brew-coffee",
     triggers: [brewRequested],
     debounce: { period: "5s", timeout: "2m" },
+    singleton: { mode: "skip" },
     cancelOn: [{ event: approvalRejected, if: sameRequest }],
     onFailure: async ({ event, error, step }) => {
       const denied = { request_id: event.data.event.data.request_id, outcome: "denied" as const, message: error.message };
@@ -77,6 +78,9 @@ export const brewCoffee = inngest.createFunction(
       await mark("y3", "passed", remark);
       return null;
     };
+
+    await step.run("record-requested", () => recordRequested(request_id));
+    await step.realtime.publish("publish-request-passed", brewChannel.progress, { request_id, step: "request", status: "passed" });
 
     await mark("y1", "running");
     await step.run("push-awaiting-approval", () =>

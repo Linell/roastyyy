@@ -82,32 +82,10 @@ async function stepsOf(request_ids: string[]) {
   return byRun;
 }
 
-const FRESH_REQUEST_SECONDS = 180;
-
-const SECONDS_PER = { s: 1, m: 60, h: 3600, d: 86400 } as const;
-
-function seconds(period: Cloudflare.Env["BREW_PERIOD"]) {
-  const unit = period.slice(-1) as keyof typeof SECONDS_PER;
-  return Number(period.slice(0, -1)) * SECONDS_PER[unit];
-}
-
-export async function brewedRecently(period: Cloudflare.Env["BREW_PERIOD"]) {
-  const run = await env.DB.prepare(
-    `SELECT 1 FROM brew_runs
-     WHERE status IN ('requested', 'running', 'brewed')
-       AND requested_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
-     LIMIT 1`,
-  )
-    .bind(`-${seconds(period)} seconds`)
-    .first();
-  return run !== null;
-}
-
 export async function activeRun() {
   const run = await env.DB.prepare(
     `SELECT request_id, status, message FROM brew_runs
      WHERE status = 'running'
-        OR (status = 'requested' AND requested_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${FRESH_REQUEST_SECONDS} seconds'))
      ORDER BY requested_at DESC LIMIT 1`,
   ).first<RunRow>();
   if (!run) return null;

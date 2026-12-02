@@ -1,5 +1,4 @@
 INNGEST_DEV=1
-BREW_PERIOD=1m
 BRAIN_URL=http://localhost:8787
 FRAME_SECRET=local-frame-secret
 ANTHROPIC_API_KEY=

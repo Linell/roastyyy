@@ -11,6 +11,5 @@ declare namespace Cloudflare {
     VAPID_PUBLIC_KEY: string;
     VAPID_PRIVATE_KEY: string;
     VAPID_SUBJECT: string;
-    BREW_PERIOD: `${number}${"s" | "m" | "h" | "d"}`;
   }
 }
